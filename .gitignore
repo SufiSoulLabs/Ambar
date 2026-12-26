@@ -1,0 +1,17 @@
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+
+# Node & test outputs (external tooling lives in /home/antigravity/work-ambar)
+node_modules/
+out/
+tmp/
+tests/out/
+*.log

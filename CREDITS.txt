@@ -1,0 +1,54 @@
+AMBAR — Third-Party Licenses & Attribution
+==========================================
+
+Runtime Libraries
+-----------------
+- Three.js r180 (`vendor/three.module.min.js`, `vendor/three.core.min.js`,
+  `vendor/GLTFLoader.js`, `vendor/BufferGeometryUtils.js`)
+  Copyright (c) 2010-2025 Three.js Authors
+  License: MIT (`vendor/three-LICENSE.txt`)
+  https://threejs.org/
+
+Fonts
+-----
+- Big Shoulders Display & Barlow (`fonts/display.woff2`, `fonts/text.woff2`)
+  Copyright Google Inc. / The Barlow Project Authors (https://github.com/jpt/barlow)
+  License: SIL Open Font License 1.1 (`fonts/fonts-LICENSE.txt`)
+- Cormorant Garamond (`fonts/calm.woff2`)
+  Copyright 2015 The Cormorant Project Authors (https://github.com/CatharsisFonts/Cormorant)
+  License: SIL Open Font License 1.1 (`fonts/calm-font-LICENSE.txt`)
+
+3D Anatomy & Motion Capture Assets (Build Pipeline)
+---------------------------------------------------
+- MakeHuman Base Mesh, Morph Targets, Face Units & Skin Weights
+  Source: MakeHuman Community (https://www.makehumancommunity.org), packaged in `anny` 0.6.2 by Naver
+  License: CC0 1.0 Universal (Public Domain Dedication)
+- Universal Animation Library 1 & 2 (standard versions)
+  Author: Quaternius (https://quaternius.com)
+  License: CC0 1.0 Universal (Public Domain Dedication)
+- Combat Motion Clips (`fights.json`) & Running Leap (`parkour.json`)
+  Source: Carnegie Mellon University Graphics Lab Motion Capture Database (http://mocap.cs.cmu.edu)
+  Funded by NSF EIA-0196217; repacked at https://huggingface.co/datasets/codepawl/cmu-mocap-glb
+  Terms: Free to use, modify, and include in products; raw recordings may not be resold.
+- Parkour Motion Clips (`parkour.json`)
+  Source: hhtools Parkour Mocap by YaojieShen (Roboparty, human-humanoid-tools),
+  repacked at https://huggingface.co/datasets/codepawl/parkour-mocap-glb
+  License: Apache License 2.0 (trimmed, resampled to 24fps, aligned, root travel removed)
+
+Build & Audio Tooling (External / Offline)
+------------------------------------------
+- meshoptimizer (seam-preserving LOD simplification)
+  Author: Arseny Kapoulkine (https://github.com/zeux/meshoptimizer)
+  License: MIT
+- cozy-tracker (adaptive soundtrack synthesis)
+  Author: Gand / Arda Karaduman (https://github.com/gandtr/cozy-tracker)
+  License: MIT (runtime exports MIT-0)
+- Blender Python (`bpy`), FFmpeg, Playwright
+  Used strictly as offline build & verification tools outside the runtime bundle.
+
+Design & Technique References (Ideas Only — Zero Code Copied)
+-------------------------------------------------------------
+- Light-driven hatching direction: Moebius Core by Checkpoint-Forge (MIT)
+- Travelling spatial wind gusts: Papertrails by xikhar (MIT)
+- Adaptive opponent move learning: Shadow Of The Wheel by ngoduchieu2007-cpu (MIT)
+- Combat turn-taking & hitstop rhythm: Shade Verse by shifatmasud (MIT) and threejs-ops (MIT)

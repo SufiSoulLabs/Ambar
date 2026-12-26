@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1a2440">
+  <title>AMBAR</title>
+  <link rel="preload" href="./fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./fonts/text.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./fonts/calm.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="stage" aria-label="AMBAR stepwell world"></canvas>
+
+  <!-- Diegetic outer-14% warm-ember pulse shown only when Kavi is below 35 HP -->
+  <div id="ember-vignette" class="vignette" aria-hidden="true"></div>
+
+  <!-- Seamless monsoon transition veil for respawn & clean replay -->
+  <div id="veil" aria-hidden="true"></div>
+
+  <!-- Full-bleed classical serif title overlay (top-left, never covering Kavi) -->
+  <section id="title-overlay" aria-label="AMBAR Title">
+    <div class="title-block">
+      <h1 class="wordmark">AMBAR</h1>
+      <div class="title-rule" aria-hidden="true"></div>
+      <p id="resume-note" class="resume-note" hidden></p>
+      <div class="title-actions">
+        <button id="begin" type="button" data-action="begin" disabled>Preparing</button>
+        <button id="btn-stillness-title" type="button" class="stillness-btn" data-action="stillness" hidden>Stillness Path</button>
+        <button id="fresh" type="button" data-action="fresh" hidden>Start from the beginning</button>
+      </div>
+    </div>
+    <button id="btn-sound" class="sound-toggle" type="button" aria-pressed="true">Sound on</button>
+  </section>
+
+  <!-- Single whisper-quiet contextual prompt (shown only in Bell or Throw range) -->
+  <div id="prompt" role="status" aria-live="polite"></div>
+
+  <!-- Letterbox whisper caption & skip hint (active only during non-playable story moments) -->
+  <p id="caption" role="status" aria-live="polite"></p>
+  <p id="skip-hint" aria-hidden="true">Press any key to continue</p>
+
+  <!-- Serene dawn ending hold (upper-sky wordmark + poetic reflection, Kavi clear below) -->
+  <section id="ending" aria-label="Dawn Ending" hidden>
+    <div class="ending-sky">
+      <h2 class="ending-mark">AMBAR</h2>
+      <p id="ending-line" class="ending-line">Five bells answered. The monsoon gave way to morning.</p>
+    </div>
+    <div class="ending-actions">
+      <button id="replay" type="button" data-action="replay">Play Again</button>
+      <button id="btn-stillness-end" type="button" class="stillness-btn" data-action="stillness" hidden>Stillness Path</button>
+    </div>
+  </section>
+
+  <!-- Minimal Esc pause dialog using native <dialog> -->
+  <dialog id="pause-dialog" aria-labelledby="pause-title">
+    <h1 id="pause-title" class="pause-heading">Paused</h1>
+    <dl class="controls-legend">
+      <div><dt>Move</dt><dd>WASD / Arrows</dd></div>
+      <div><dt>Jump · Vault · Glide</dt><dd>Space</dd></div>
+      <div><dt>Strike</dt><dd>Left Click / J</dd></div>
+      <div><dt>Forearm Deflect</dt><dd>Right Click / K</dd></div>
+      <div><dt>Throw · Bell · Evade</dt><dd>E / Shift</dd></div>
+      <div><dt>Checkpoint</dt><dd>R</dd></div>
+    </dl>
+    <div class="pause-toggles">
+      <button id="pause-sound" type="button" class="ghost-btn" aria-pressed="true">Sound: On</button>
+      <button id="pause-motion" type="button" class="ghost-btn" aria-pressed="false">Reduced Motion: Off</button>
+    </div>
+    <div class="pause-actions">
+      <button id="pause-resume" type="button" class="primary-btn" autofocus>Resume</button>
+      <button id="pause-restart" type="button" class="text-btn">Restart from the beginning</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

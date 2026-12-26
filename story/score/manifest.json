@@ -1,0 +1,119 @@
+{
+  "title": "AMBAR — Original Adaptive Score",
+  "motif": "D - F - G - A (Raga Bhimpalasi ascending tetrachord -> Bhairav-Phrygian boss -> D Major dawn)",
+  "bpm": 96,
+  "ticks": 6,
+  "bars": 16,
+  "barDuration": 2.5,
+  "loopDuration": 40,
+  "pad": 0.25,
+  "sampleRate": 48000,
+  "layers": {
+    "calm": "calm.mp3",
+    "flow": "flow.mp3",
+    "duel": "duel.mp3",
+    "boss": "boss.mp3",
+    "dawn": "dawn.mp3"
+  },
+  "loud": {
+    "calm": 1,
+    "flow": 1,
+    "duel": 1,
+    "boss": 1,
+    "dawn": 1
+  },
+  "stems": {
+    "calm": {
+      "file": "calm.mp3",
+      "duration": 40,
+      "pad": 0.25,
+      "loopStart": 0.25,
+      "loopEnd": 40.25,
+      "bpm": 96,
+      "bars": 16,
+      "barDuration": 2.5,
+      "lufs": -25.4,
+      "truePeakDb": -13.2,
+      "maxVolumeDb": -13.2,
+      "lra": 4.8,
+      "bytes": 567885,
+      "fileDuration": 40.536
+    },
+    "flow": {
+      "file": "flow.mp3",
+      "duration": 40,
+      "pad": 0.25,
+      "loopStart": 0.25,
+      "loopEnd": 40.25,
+      "bpm": 96,
+      "bars": 16,
+      "barDuration": 2.5,
+      "lufs": -23.9,
+      "truePeakDb": -10.4,
+      "maxVolumeDb": -10.4,
+      "lra": 2.7,
+      "bytes": 567885,
+      "fileDuration": 40.536
+    },
+    "duel": {
+      "file": "duel.mp3",
+      "duration": 40,
+      "pad": 0.25,
+      "loopStart": 0.25,
+      "loopEnd": 40.25,
+      "bpm": 96,
+      "bars": 16,
+      "barDuration": 2.5,
+      "lufs": -21.5,
+      "truePeakDb": -7.3,
+      "maxVolumeDb": -7.3,
+      "lra": 3.4,
+      "bytes": 567885,
+      "fileDuration": 40.536
+    },
+    "boss": {
+      "file": "boss.mp3",
+      "duration": 40,
+      "pad": 0.25,
+      "loopStart": 0.25,
+      "loopEnd": 40.25,
+      "bpm": 96,
+      "bars": 16,
+      "barDuration": 2.5,
+      "lufs": -20.9,
+      "truePeakDb": -7.1,
+      "maxVolumeDb": -7.1,
+      "lra": 2.9,
+      "bytes": 567885,
+      "fileDuration": 40.536
+    },
+    "dawn": {
+      "file": "dawn.mp3",
+      "duration": 40,
+      "pad": 0.25,
+      "loopStart": 0.25,
+      "loopEnd": 40.25,
+      "bpm": 96,
+      "bars": 16,
+      "barDuration": 2.5,
+      "lufs": -22.5,
+      "truePeakDb": -11,
+      "maxVolumeDb": -11,
+      "lra": 4.2,
+      "bytes": 567885,
+      "fileDuration": 40.536
+    }
+  },
+  "stingers": {
+    "bell_climax": {
+      "file": "bell_climax.mp3",
+      "duration": 7.536,
+      "oneShot": true,
+      "bpm": 96,
+      "lufs": -20,
+      "truePeakDb": -9.1,
+      "maxVolumeDb": -9.1,
+      "bytes": 105885
+    }
+  }
+}
