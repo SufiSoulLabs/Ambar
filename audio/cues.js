@@ -30,6 +30,7 @@ export const cooldowns = {
   hit_heavy: 0.07,
   hit_kick: 0.07,
   deflect_clang: 0.04,
+  strike_clink: 0.08,
   posture_break: 0.12,
   throw_whoosh: 0.14,
   jali_shatter: 0.1,
@@ -295,31 +296,83 @@ export const cues = {
     kit.tone(130 * p, 0.16, { to: 54 * p, type: 'sine', vol: 0.65, rise: 0.002 });
   },
 
-  // Timed forearm deflect: resonant bronze clang tuned to Sanctuary bell pitch index 0..4!
+  // Timed forearm deflect — THE crown-jewel combat sound in AMBAR:
+  // bright hammered-bronze forearm transient + warm chesty 115 Hz punch + resonant
+  // sanctuary temple-bell harmonic matched to pentatonic pitch index 0..4 (zero clipping).
   deflect_clang(kit, opts = {}) {
     const idx = resolveBellIndex(opts);
-    const p = kit.vary(0.03); // tight tuning so musical interval reads clearly
-    // Shift one octave above sanctuary bell fundamental for razor-clear combat deflect cut
-    const base = BELL_FREQS[idx] * 2 * p;
+    const p = kit.vary(0.025); // tight tuning so pentatonic sanctuary pitch rings true
+    const base = BELL_FREQS[idx] * 2 * p; // D5, F5, G5, A5, D6 (golden phone-speaker lane)
 
-    // 1. Immediate steel/bronze impact crack (< 2 ms onset)
-    kit.hiss(3300 * p, 0.055, { to: 1700 * p, type: 'bandpass', Q: 1.5, vol: 1.25, rise: 0.001 });
-    driveTone(kit, 390 * p, 0.095, { to: 145 * p, type: 'triangle', vol: 0.54, rise: 0.001, drive: 2.8 });
+    // 1. Razor-bright hammered-bronze forearm contact crack (< 1.5 ms onset)
+    kit.hiss(3650 * p, 0.055, { to: 1850 * p, type: 'bandpass', Q: 1.4, vol: 2.1, rise: 0.001 });
+    kit.hiss(2100 * p, 0.07, { to: 1150 * p, type: 'bandpass', Q: 1.2, vol: 1.45, rise: 0.001 });
 
-    // 2. Tuned bronze bell partials + slight beat-detuned gold shimmer
+    // 2. Warm chesty 115 Hz forearm-impact punch + midrange weight knock (carries heft on phones & headphones)
+    driveTone(kit, 115 * p, 0.19, { to: 54 * p, type: 'sine', vol: 0.68, rise: 0.002, drive: 2.5 });
+    driveTone(kit, 275 * p, 0.11, { to: 115 * p, type: 'triangle', vol: 0.52, rise: 0.0015, drive: 2.6 });
+
+    // 3. Resonant temple-bell harmonic stack (staggered 3 ms behind transient to prevent phase-clipping)
     modalRing(kit, base, [
-      [1.0, 0.42, 0.78, 0],
-      [1.0, 0.26, 0.7, 7],
-      [1.506, 0.3, 0.58, -4],
-      [2.0, 0.28, 0.5, 3],
-      [2.76, 0.18, 0.36, -6],
-      [3.92, 0.12, 0.24, 5],
-    ], { rise: 0.0015 });
+      [0.5, 0.24, 1.0, 0],      // warm temple-bell hum fundamental (BELL_FREQS[idx])
+      [1.0, 0.52, 1.12, 0],     // singing prime bronze strike tone
+      [1.0, 0.34, 1.02, 6.5],   // molten-gold beating shimmer (~2 Hz pulse)
+      [1.504, 0.36, 0.84, -4.5],// radiant temple-bell fifth quint
+      [2.0, 0.34, 0.72, 3.5],   // luminous nominal octave crown
+      [2.0, 0.18, 0.64, -6],    // high beating shimmer halo
+      [2.756, 0.2, 0.46, 5],    // hammered-bronze upper modal ring
+      [3.92, 0.14, 0.28, -5],   // bright forged-bronze edge spark
+    ], { at: 0.003, rise: 0.004 });
 
-    // 3. Extra radiant F# sparkle on the 5th sanctuary (index 4)
+    // 4. Subtle golden spark sizzle tail matching the woodblock flash burst
+    kit.hiss(4400 * p, 0.11, { to: 2500 * p, type: 'bandpass', Q: 2.0, vol: 0.48, at: 0.01, rise: 0.004 });
+
+    // 5. Extra radiant D-major F#5 halo on the Fifth Bell sanctuary (index 4)
     if (idx === 4) {
-      kit.tone(739.99 * p, 0.65, { type: 'sine', vol: 0.18, at: 0.012, rise: 0.008 });
+      kit.tone(739.99 * p, 0.92, { type: 'sine', vol: 0.2, at: 0.01, rise: 0.008 });
     }
+  },
+
+  // Dull metallic iron-guard bounce: short deadened clang signalling a raw strike bounced
+  // harmlessly off a braced iron forearm guard (contrasts sharply with singing deflect_clang).
+  strike_clink(kit) {
+    const p = kit.vary(0.1);
+    const { ctx, out, t } = kit;
+
+    // 1. Choked knuckle-on-iron contact tick (phone-audible 1.0-2.0 kHz click, stops dead)
+    kit.hiss(1850 * p, 0.042, { to: 900 * p, type: 'bandpass', Q: 1.4, vol: 3.4, rise: 0.001 });
+    // 2. Dry wrist-recoil knock (mid-only, no deep 115 Hz reward punch)
+    driveTone(kit, 255 * p, 0.085, { to: 132 * p, type: 'triangle', vol: 0.92, rise: 0.0015, drive: 2.6 });
+
+    // 3. Heavily damped inharmonic iron-plate modes routed through a dull 2.3 kHz low-pass
+    //    (intentionally non-musical & fast-dying so it reads instantly as a rejected bounce)
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2250 * p, t);
+    lp.Q.setValueAtTime(0.8, t);
+    lp.connect(out);
+
+    const ironModes = [
+      [475 * p, 0.72, 0.135, 0],
+      [674 * p, 0.62, 0.115, -8],  // dull tritone-adjacent iron deadness
+      [918 * p, 0.54, 0.095, 11],
+      [1270 * p, 0.38, 0.072, -6],
+    ];
+    for (const [freq, amp, len, detune] of ironModes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.95, t + len);
+      if (detune) osc.detune.setValueAtTime(detune, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(amp, t + 0.0015);
+      gain.gain.exponentialRampToValueAtTime(0.0006, t + len);
+      osc.connect(gain).connect(lp);
+      osc.start(t);
+      osc.stop(t + len + 0.03);
+    }
+    kit.track?.(0.18);
   },
 
   posture_break(kit) {

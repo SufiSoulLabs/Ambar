@@ -1,28 +1,53 @@
+// Title C (Kneeling Diya Threshold), Premise C (~19s Skippable Opening), and
 // Opening Collapsing Aqueduct sequence (Z: +86 -> +16.5 -> Sanctuary I at Z: +4, Y: 16).
-// Drives the dramatic full-bleed live title camera framing Kavi in a heroic martial stance
-// right-of-center overlooking the monsoon stepwell valley & distant Great Bell Spire, and
-// the immediate frame-1 playable sprint, crumbling arches, chasm leap, and wind-carry rescue.
 
 import * as THREE from 'three';
 
 export const OPENING_SPAWN = [0, 24.0, 82.0];
 export const SANCTUARY1_ARRIVAL = [0, 16.0, 4.0];
+const DEFAULT_DIYA_POS = [-0.85, 24.0, 79.8];
 
 // Crumbling aqueduct arch trigger Z positions from DESIGN_BIBLE.md Section 2.
 const COLLAPSE_Z = [72.0, 50.0, 28.0];
 const CHASM_LIP_Z = 17.6;
 
+export const INTRO_CUTS = {
+  SKIP_AT: 0.8,
+  CUT2_CARAVANS: 6.0,
+  CUT3_DIYA: 12.5,
+  RISE_AT: 16.0,
+  TOTAL: 19.0,
+};
+
+function smoothstep(a, b, x) {
+  const k = Math.max(0, Math.min(1, (x - a) / Math.max(0.0001, b - a)));
+  return k * k * (3 - 2 * k);
+}
+
 export function makeOpening({
   hero,
+  warden,
   world,
   eye,
   input,
   sound,
+  ui,
+  onIntroComplete = () => {},
   onArrive = () => {},
 }) {
+  const diyaPos = new THREE.Vector3(...DEFAULT_DIYA_POS);
   const titleCamPos = new THREE.Vector3();
   const titleLookAt = new THREE.Vector3();
+  const introCamPos = new THREE.Vector3();
+  const introLookAt = new THREE.Vector3();
   const rescueTarget = new THREE.Vector3(0, 17.8, 3.2);
+
+  let introActive = false;
+  let introElapsed = 0;
+  let introCut2 = false;
+  let introCut3 = false;
+  let introRose = false;
+  let introWardenPreview = false;
 
   let active = false;
   let done = false;
@@ -33,49 +58,229 @@ export function makeOpening({
   let rescueTimer = 0;
   const collapsed = [false, false, false];
 
-  function placeOnAqueduct({ titlePose = false } = {}) {
-    const yaw = titlePose ? -0.22 : 0;
-    hero.place?.(OPENING_SPAWN[0], OPENING_SPAWN[1], OPENING_SPAWN[2], yaw);
-    if (hero.pos) {
-      hero.pos.set(OPENING_SPAWN[0], OPENING_SPAWN[1], OPENING_SPAWN[2]);
+  function resolveDiyaPos() {
+    const p = world.getDiyaPos?.();
+    if (p) {
+      if (Array.isArray(p)) diyaPos.set(p[0], p[1], p[2]);
+      else diyaPos.set(p.x, p.y, p.z);
+    } else {
+      diyaPos.set(DEFAULT_DIYA_POS[0], DEFAULT_DIYA_POS[1], DEFAULT_DIYA_POS[2]);
     }
-    if (hero.prevPos) {
-      hero.prevPos.set(OPENING_SPAWN[0], OPENING_SPAWN[1], OPENING_SPAWN[2]);
-    }
-    if (hero.vel) {
-      hero.vel.set(0, 0, 0);
-    }
+    return diyaPos;
+  }
+
+  // Title C — Kneeling Diya Threshold: Kavi kneels on one knee right of the warm glowing
+  // clay diya facing 3/4 FORWARD toward the camera so his redesigned weathered face, shaggy
+  // side-braid hair, rain-shawl collar & calm eyes are unmistakable on the right, while the
+  // flooded Chand Baori stepwell valley drops away behind him beneath centered AMBAR + BEGIN.
+  function placeOnTitleThreshold() {
+    resolveDiyaPos();
+    const kx = diyaPos.x + 1.32;
+    const ky = diyaPos.y;
+    const kz = diyaPos.z + 0.25;
+    // yaw = Math.PI faces camera (+Z); subtracting 0.52 turns Kavi 3/4 forward toward
+    // the camera and the warm glowing diya & cracked bronze shard on camera-left!
+    const yaw = Math.PI - 0.52;
+
+    hero.place?.(kx, ky, kz, yaw);
+    hero.pos?.set(kx, ky, kz);
+    hero.prevPos?.set(kx, ky, kz);
+    hero.vel?.set(0, 0, 0);
     hero.yaw = yaw;
     hero.grounded = true;
+    hero.groundY = ky;
+    hero.setCloseUp?.(true);
+    // Clean zero-bleed kneel_dawn pose beside the warm diya.
+    hero.setClip?.('idle', { snap: true });
+    hero.setClip?.('kneel_dawn', { snap: true, loop: true, rate: 0.55 });
+  }
+
+  function placeOnAqueduct({ titlePose = false } = {}) {
+    if (titlePose) {
+      placeOnTitleThreshold();
+      return;
+    }
+    hero.place?.(OPENING_SPAWN[0], OPENING_SPAWN[1], OPENING_SPAWN[2], 0);
+    hero.pos?.set(OPENING_SPAWN[0], OPENING_SPAWN[1], OPENING_SPAWN[2]);
+    hero.prevPos?.set(OPENING_SPAWN[0], OPENING_SPAWN[1], OPENING_SPAWN[2]);
+    hero.vel?.set(0, 0, 0);
+    hero.yaw = 0;
+    hero.grounded = true;
     hero.groundY = OPENING_SPAWN[1];
-    hero.setCloseUp?.(titlePose);
-    // Heroic grounded wind-ready martial guard on Title (never a stiff A-pose!).
-    hero.setClip?.(titlePose ? 'combat_guard' : 'idle', { fade: 0.08, rate: 0.72 });
+    hero.setCloseUp?.(false);
+    hero.setClip?.('idle', { fade: 0.05 });
   }
 
   function updateTitleCamera(dt, reducedMotion = false) {
     titleClock += dt;
-    const swayX = reducedMotion ? 0 : Math.sin(titleClock * 0.38) * 0.12;
-    const swayY = reducedMotion ? 0 : Math.cos(titleClock * 0.29) * 0.06;
+    resolveDiyaPos();
+    const swayX = reducedMotion ? 0 : Math.sin(titleClock * 0.36) * 0.08;
+    const swayY = reducedMotion ? 0 : Math.cos(titleClock * 0.27) * 0.04;
     const aspect = (globalThis.innerWidth || 16) / Math.max(1, globalThis.innerHeight || 9);
 
     if (aspect < 1.0) {
-      // Portrait mobile: frame Kavi heroically centered in the lower half beneath AMBAR + Begin.
-      titleCamPos.set(-0.32 + swayX * 0.5, 25.55 + swayY, 87.6);
-      titleLookAt.set(0.0, 25.05, 70.0);
+      // Portrait mobile: frame BOTH warm glowing diya (lower-left) AND full kneeling Kavi
+      // (lower-right, 100% uncropped) cleanly below centered AMBAR + BEGIN in the storm sky.
+      titleCamPos.set(diyaPos.x + 0.52 + swayX * 0.5, diyaPos.y + 1.42 + swayY, diyaPos.z + 5.15);
+      titleLookAt.set(diyaPos.x + 0.58, diyaPos.y + 1.15, diyaPos.z - 1.4);
       eye.setShot(titleCamPos, titleLookAt, 58, { snap: titleClock <= dt * 2, rate: 5 });
       return;
     }
 
-    // Desktop & landscape: low dramatic 3/4 monsoon hero shot placing Kavi right-of-center
-    // (~68% across viewport), completely clear of top-left serif AMBAR + Begin, while
-    // braziers, wet masonry, mountain horizon, and distant Great Bell Spire open north.
-    titleCamPos.set(-1.95 + swayX, 25.22 + swayY, 85.45);
-    titleLookAt.set(0.95, 25.02, 64.0);
-    eye.setShot(titleCamPos, titleLookAt, 50, { snap: titleClock <= dt * 2, rate: 5 });
+    // Desktop & landscape: intimate Title C threshold composition — warm glowing clay diya
+    // foreground-left, Kavi kneeling 3/4-forward right facing camera/diya, stepped monsoon
+    // valley behind, and open stormy indigo sky overhead framing centered AMBAR + BEGIN.
+    titleCamPos.set(diyaPos.x - 0.12 + swayX, diyaPos.y + 1.18 + swayY, diyaPos.z + 3.25);
+    titleLookAt.set(diyaPos.x + 0.65, diyaPos.y + 0.96, diyaPos.z - 3.6);
+    eye.setShot(titleCamPos, titleLookAt, 46, { snap: titleClock <= dt * 2, rate: 5 });
+  }
+
+  // ---- Premise C ("Watchman's Cracked Bronze") ~19s Skippable Opening ----
+  function startIntro() {
+    introActive = true;
+    introElapsed = 0;
+    introCut2 = false;
+    introCut3 = false;
+    introRose = false;
+    introWardenPreview = false;
+    active = false;
+    done = false;
+
+    input.on = false;
+    input.setTouchVisible?.(false);
+    eye.setDuel(null, null, 0);
+
+    ui?.setPrompt?.('');
+    ui?.setCinema?.(true);
+    ui?.setCaption?.('The Iron-Ringer silenced the five storm-bells.');
+    ui?.setSkipHint?.(false);
+
+    // Stage the Iron-Ringer silently beneath the Fifth Great Bell Spire for Cut 1.
+    if (warden) {
+      warden.spawn(0, 56.0, -432.0);
+      introWardenPreview = true;
+      if (warden.boss) {
+        warden.boss.facing.set(0, 0, 1);
+        warden.boss.vel.set(0, 0, 0);
+        warden.boss.visual?.snap?.('warden_idle', 0);
+      }
+    }
+
+    placeOnTitleThreshold();
+    sound.setMood({ flowSpeed: 0, duelHeat: 0, boss: false, dawn: false });
+    sound.setBed('rain_bed', 0.85);
+  }
+
+  function finishIntro() {
+    if (!introActive) return;
+    introActive = false;
+
+    if (introWardenPreview) {
+      warden?.reset?.();
+      introWardenPreview = false;
+    }
+
+    ui?.setCaption?.('');
+    ui?.setSkipHint?.(false);
+    ui?.setCinema?.(false);
+
+    input.on = true;
+    input.setTouchVisible?.(true);
+    begin();
+    onIntroComplete?.();
+  }
+
+  function trySkipIntro() {
+    if (!introActive || introElapsed < INTRO_CUTS.SKIP_AT) return false;
+    finishIntro();
+    return true;
+  }
+
+  function updateIntro(dt) {
+    if (!introActive) return;
+    introElapsed += dt;
+
+    if (introElapsed >= INTRO_CUTS.SKIP_AT && introElapsed < INTRO_CUTS.TOTAL - 0.5) {
+      const skipKey = input.label?.('skip') || 'Space';
+      ui?.setSkipHint?.(true, `${skipKey} — Skip`);
+    }
+
+    // Cut 1 (0.0 -> 6.0 s): Great Bell Spire silhouette & motionless Iron-Ringer.
+    if (introElapsed < INTRO_CUTS.CUT2_CARAVANS) {
+      const k = smoothstep(0, INTRO_CUTS.CUT2_CARAVANS, introElapsed);
+      introCamPos.set(2.3 - k * 1.15, 57.55 + k * 0.25, -424.5 - k * 3.1);
+      introLookAt.set(0, 58.65, -439.2);
+      eye.setShot(introCamPos, introLookAt, 48, { snap: introElapsed <= dt * 2, rate: 4 });
+      return;
+    }
+
+    // Cut 2 (6.0 -> 12.5 s): Pillar-free courtyard sweep across Chand Baori steps & huddled travellers.
+    if (!introCut2) {
+      introCut2 = true;
+      if (introWardenPreview) {
+        warden?.reset?.();
+        introWardenPreview = false;
+      }
+      ui?.setCaption?.(
+        'Caravans shelter in the flooded steps. My father died casting this bronze to guide them home.',
+      );
+    }
+
+    if (introElapsed < INTRO_CUTS.CUT3_DIYA) {
+      const k = smoothstep(INTRO_CUTS.CUT2_CARAVANS, INTRO_CUTS.CUT3_DIYA, introElapsed);
+      introCamPos.set(0.2 - k * 2.4, 9.6 - k * 0.6, -15.5 - k * 7.5);
+      introLookAt.set(14.0 - k * 4.5, 6.8, -28.0 - k * 8.0);
+      eye.setShot(introCamPos, introLookAt, 52, {
+        snap: introElapsed < INTRO_CUTS.CUT2_CARAVANS + dt * 2,
+        rate: 4,
+      });
+      return;
+    }
+
+    // Cut 3 (12.5 -> 19.0 s): Close 3/4 on Kavi touching father's cracked bronze beside diya,
+    // then rising smoothly to face Bell I & hand off into live Opening Aqueduct!
+    if (!introCut3) {
+      introCut3 = true;
+      placeOnTitleThreshold();
+      ui?.setCaption?.(
+        'A bell cast for peace answers only a blow turned aside — never one struck in anger.',
+      );
+    }
+
+    resolveDiyaPos();
+    if (introElapsed < INTRO_CUTS.RISE_AT) {
+      const k = smoothstep(INTRO_CUTS.CUT3_DIYA, INTRO_CUTS.RISE_AT, introElapsed);
+      introCamPos.set(diyaPos.x - 0.15 + k * 0.25, diyaPos.y + 1.05, diyaPos.z + 2.55 - k * 0.2);
+      introLookAt.set(diyaPos.x + 0.72, diyaPos.y + 0.78, diyaPos.z + 0.1);
+      eye.setShot(introCamPos, introLookAt, 42, {
+        snap: introElapsed < INTRO_CUTS.CUT3_DIYA + dt * 2,
+        rate: 4,
+      });
+      return;
+    }
+
+    if (!introRose) {
+      introRose = true;
+      hero.place?.(OPENING_SPAWN[0], OPENING_SPAWN[1], OPENING_SPAWN[2], 0);
+      hero.yaw = 0;
+      hero.grounded = true;
+      hero.groundY = OPENING_SPAWN[1];
+      hero.setCloseUp?.(false);
+      hero.setClip?.('combat_guard', { fade: 0.22, rate: 0.85 });
+    }
+
+    const r = smoothstep(INTRO_CUTS.RISE_AT, INTRO_CUTS.TOTAL, introElapsed);
+    introCamPos.set((1 - r) * -1.4, OPENING_SPAWN[1] + 1.45 + r * 0.45, OPENING_SPAWN[2] + 3.2 + r * 1.4);
+    introLookAt.set(0, OPENING_SPAWN[1] + 1.35, OPENING_SPAWN[2] - 18.0);
+    eye.setShot(introCamPos, introLookAt, 46 + r * 14, { rate: 5 });
+
+    if (introElapsed >= INTRO_CUTS.TOTAL) {
+      finishIntro();
+    }
   }
 
   function begin() {
+    introActive = false;
     active = true;
     done = false;
     elapsed = 0;
@@ -89,7 +294,7 @@ export function makeOpening({
     placeOnAqueduct({ titlePose: false });
     hero.setCloseUp?.(false);
 
-    // Release title shot immediately into crisp 3rd-person follow facing north (-Z).
+    // Release title/intro shot immediately into crisp 3rd-person follow facing north (-Z).
     eye.yaw = 0;
     eye.pitch = 0.14;
     eye.clearShot({ snap: true });
@@ -121,8 +326,7 @@ export function makeOpening({
       }
     }
 
-    // 2. Gentle frame-1 forward carry on the aqueduct if the player hasn't pulled back,
-    // keeping first-time play immediately kinetic while honoring all player steering.
+    // 2. Gentle frame-1 forward carry on the aqueduct if the player hasn't pulled back.
     const mv = input.move();
     if (!rescueActive && pos.z > CHASM_LIP_Z && elapsed < 1.6 && mv.y >= 0) {
       const targetSpeed = mv.y > 0.1 ? -14.5 : -11.2;
@@ -150,7 +354,6 @@ export function makeOpening({
       sound.play('wind_glide', { gain: 0.85, priority: 6 });
     }
 
-    // Subtle monsoon tailwind across the chasm so any leap cleanly reaches Sanctuary I.
     if (chasmLaunched && !hero.grounded && pos.z > 4.2 && pos.z < CHASM_LIP_Z) {
       if (vel.z > -13.5) {
         vel.z += (-14.2 - vel.z) * (1 - Math.exp(-5 * dt));
@@ -204,6 +407,15 @@ export function makeOpening({
   }
 
   function reset({ titlePose = false } = {}) {
+    if (introWardenPreview) {
+      warden?.reset?.();
+      introWardenPreview = false;
+    }
+    introActive = false;
+    introElapsed = 0;
+    introCut2 = false;
+    introCut3 = false;
+    introRose = false;
     active = false;
     done = false;
     titleClock = 0;
@@ -218,18 +430,34 @@ export function makeOpening({
   }
 
   return {
+    get introActive() {
+      return introActive;
+    },
+    get introElapsed() {
+      return introElapsed;
+    },
     get active() {
       return active;
     },
     get done() {
       return done;
     },
+    placeOnTitleThreshold,
     placeOnAqueduct,
     updateTitleCamera,
+    startIntro,
+    updateIntro,
+    trySkipIntro,
+    finishIntro,
     begin,
     step,
     reset,
     finish() {
+      if (introWardenPreview) {
+        warden?.reset?.();
+        introWardenPreview = false;
+      }
+      introActive = false;
       active = false;
       done = true;
       rescueActive = false;

@@ -103,15 +103,24 @@ function ease(rate, dt) {
 }
 
 // Sanctuary void plane elevation below which Kavi triggers smooth 0.7s recovery.
+// Matches render/world.js sanctuary boundaries (including Passage I->II Z=-56..-92 climbing Y=4.5..12.0).
 // Shallow mirror basins (Sanctuary IV Y=28.08, Sanctuary V Y=56.05) remain safely walkable.
 function voidPlaneFor(sanctuary, z) {
-  if (sanctuary === 'opening' || z > 4.5) return 8.0;
-  if (sanctuary === 'sanctuary-1' || z > -56) return -1.5;
-  if (sanctuary === 'sanctuary-2' || z > -152) return 7.5;
-  if (sanctuary === 'sanctuary-3' || z > -276) return 6.0;
-  if (sanctuary === 'sanctuary-4' || z > -346) return 25.4;
-  if (z < -404) return 46.0;
-  return 23.0;
+  if (sanctuary === 'opening' || z > 6.0) return 6.0;
+  if (sanctuary === 'sanctuary-1' || z > -92.0) return -1.5;
+  if (sanctuary === 'sanctuary-2' || z > -152.0) return 10.0;
+  if (sanctuary === 'sanctuary-3' || z > -276.0) return 4.0;
+  if (sanctuary === 'sanctuary-4' || z > -346.0) return 23.8;
+  if (z < -404.0) return 46.0;
+  return 24.0;
+}
+
+// True when standing on one of Opening Aqueduct's 3 collapsing dynamic bridge spans
+// (gaps between fixed segments [86..76], [68..54], [46..32], [24..16.5] in render/world.js).
+function isCollapsingAqueductSpan(pos) {
+  if (!pos || pos.z <= 16.5) return false;
+  const z = pos.z;
+  return (z > 67.5 && z < 76.5) || (z > 45.5 && z < 54.5) || (z > 23.5 && z < 32.5);
 }
 
 // True when sampled water is a deep ring-out basin rather than walkable ankle-deep mirror water.
@@ -122,7 +131,7 @@ function isDeepWater(sanctuary, groundY, z) {
   if (sanctuary === 'sanctuary-5' || z <= -346) {
     return groundY < 50.0; // Summit rainwater ring is Y=56.05 (walkable)
   }
-  if (sanctuary === 'sanctuary-1' || (z <= 4.5 && z > -56)) {
+  if (sanctuary === 'sanctuary-1' || (z <= 6.0 && z > -92)) {
     return groundY <= 0.15; // Ring-out basin pools at Y=0.0
   }
   if (sanctuary === 'sanctuary-3' || (z <= -152 && z > -276)) {
@@ -386,6 +395,56 @@ export function makeMovement(hero, world, input, eye, sound = null, opts = {}) {
     return target;
   }
 
+  const _voidCheckOut = { void: false, isWater: false };
+
+  function resolveVoidY(sanctuary, pos) {
+    let voidY = voidPlaneFor(sanctuary, pos.z);
+    if (world?.getVoidY) {
+      const worldVoid = world.getVoidY(pos);
+      if (Number.isFinite(worldVoid)) {
+        voidY = worldVoid;
+      }
+    }
+    // On the Sanctuary V summit (Z < -404), keep summit recovery plane crisp once on the summit.
+    if (pos.z < -404.0 && lastSafePos.y >= 52.0 && voidY < 46.0) {
+      voidY = 46.0;
+    }
+    return voidY;
+  }
+
+  function evaluateVoidHazard(floor) {
+    _voidCheckOut.void = false;
+    _voidCheckOut.isWater = false;
+
+    const surf = floor?.surface ?? 'void';
+    const groundY = Number.isFinite(floor?.y) ? floor.y : -999;
+    const sanctuary = floor?.sanctuary || world?.sanctuaryAt?.(hero.pos) || 'sanctuary-1';
+    const deepWater = surf === 'water' && isDeepWater(sanctuary, groundY, hero.pos.z);
+
+    if (deepWater && hero.pos.y <= groundY + 0.35) {
+      _voidCheckOut.void = true;
+      _voidCheckOut.isWater = true;
+      return _voidCheckOut;
+    }
+
+    const voidY = resolveVoidY(sanctuary, hero.pos);
+    // Any airborne / gliding / wall-running / void-floor drop below world.getVoidY triggers recovery immediately.
+    if ((!hero.grounded || surf === 'void' || deepWater) && hero.pos.y < voidY) {
+      _voidCheckOut.void = true;
+      _voidCheckOut.isWater = deepWater;
+      return _voidCheckOut;
+    }
+
+    // Hard lateral out-of-bounds guard over void prevents under-world or around-gate glide skips!
+    if (surf === 'void' && Math.abs(hero.pos.x) > 25.0) {
+      _voidCheckOut.void = true;
+      _voidCheckOut.isWater = false;
+      return _voidCheckOut;
+    }
+
+    return _voidCheckOut;
+  }
+
   function startVoidRecovery(isWaterFall) {
     if (respawning) return;
     if (!isFiniteVec3(lastSafePos)) {
@@ -395,6 +454,7 @@ export function makeMovement(hero, world, input, eye, sound = null, opts = {}) {
       return;
     }
 
+    parkourHook?.onVoidRecovery?.();
     respawning = true;
     respawnElapsed = 0;
     if (isFiniteVec3(hero.pos)) {
@@ -659,6 +719,16 @@ export function makeMovement(hero, world, input, eye, sound = null, opts = {}) {
       if (Number.isFinite(yaw)) {
         lastSafeYaw = yaw;
       }
+    },
+
+    // Public void-recovery trigger used by parkour (glide / wall-run) and external guards.
+    triggerVoidRecovery(isWater = false) {
+      startVoidRecovery(Boolean(isWater));
+    },
+
+    // Shared zero-alloc void / deep-water / lateral-OOB check against world.getVoidY.
+    checkVoidHazard(floor) {
+      return evaluateVoidHazard(floor);
     },
 
     // Reset all movement timers cleanly for Replay.
@@ -970,10 +1040,17 @@ export function makeMovement(hero, world, input, eye, sound = null, opts = {}) {
             }
           }
 
-          // Record safe dry/shallow terrace checkpoint for void fall recovery.
-          if (groundedSec > 0.15 || floor.surface === 'stone' || floor.surface === 'wood') {
+          // Record safe checkpoint ONLY when grounded on solid non-collapsing stone
+          // (never mid-air, never while falling, never on collapsing aqueduct spans or water).
+          if (
+            hero.grounded &&
+            floor.surface === 'stone' &&
+            !deepWater &&
+            !isCollapsingAqueductSpan(hero.pos) &&
+            isFiniteVec3(hero.pos)
+          ) {
             lastSafePos.copy(hero.pos);
-            lastSafeYaw = hero.yaw;
+            if (Number.isFinite(hero.yaw)) lastSafeYaw = hero.yaw;
           }
           airPeakY = hero.pos.y;
         } else {
@@ -983,14 +1060,10 @@ export function makeMovement(hero, world, input, eye, sound = null, opts = {}) {
         hero.grounded = false;
       }
 
-      // 7. Deep-basin / gorge void fall recovery check.
-      const voidY = voidPlaneFor(sanctuary, hero.pos.z);
-      if (deepWater && hero.pos.y <= floor.y + 0.15) {
-        startVoidRecovery(true);
-        return;
-      }
-      if (floor.surface === 'void' && hero.pos.y < voidY) {
-        startVoidRecovery(false);
+      // 7. Deep-basin / gorge / lateral-OOB void fall recovery check.
+      const voidCheck = evaluateVoidHazard(floor);
+      if (voidCheck.void) {
+        startVoidRecovery(voidCheck.isWater);
         return;
       }
 

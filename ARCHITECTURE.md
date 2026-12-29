@@ -87,6 +87,8 @@ const input = makeInput({ area: gl.domElement, onLook: (dx, dy) => eye.turn(dx, 
 - `input.take(action, freshMs = 250)` -> `boolean` (consumes buffered press once).
 - `input.peek(action, freshMs = 250)` -> `boolean` (non-consuming check).
 - `input.held` -> live boolean map per action id.
+- `input.isTouch` -> live boolean getter updating dynamically between touch and keyboard/mouse input.
+- `input.label(action)` -> device-aware control label (`move`, `jump`, `strike`, `deflect`, `action`, `skip`, `pause`).
 - `input.setTouchVisible(visible, onlyButtonIds?)` — hide touch pad during cutscenes or keep a single ritual button on mobile.
 - `input.clear()` / `input.dispose()`.
 

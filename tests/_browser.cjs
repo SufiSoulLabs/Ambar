@@ -1,18 +1,75 @@
-// Shared Playwright + static HTTP server + visual-sheet helper for AMBAR tests.
-// Uses pre-installed /usr/bin/google-chrome + /home/antigravity/work-ambar tooling
-// so zero Chromium re-downloads or external servers are needed.
+// Shared portable Playwright + static HTTP server + visual-sheet helper for AMBAR tests.
+// Zero machine-specific paths: resolves Playwright, Chromium/Chrome, and Python portably
+// via environment overrides, standard node_modules / PATH, or sibling workspace fallbacks.
 
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { chromium } = require('/home/antigravity/work-ambar/node_modules/playwright');
 
 const AMBAR_ROOT = path.resolve(__dirname, '..');
-const WORK_DIR = '/home/antigravity/work-ambar';
-const PYTHON_BIN = path.join(WORK_DIR, 'py/bin/python');
-const CHROME_BIN = '/usr/bin/google-chrome';
-const VESPER_SCRIPTS = '/home/antigravity/SufiSoulLabs/vesper/.claude/skills/game-floor/scripts';
+const SHEETS_SCRIPT = path.join(__dirname, '_sheets.py');
+
+function resolvePlaywright() {
+  const candidates = [
+    process.env.PLAYWRIGHT_PATH,
+    'playwright',
+    path.resolve(__dirname, '../../work-ambar/node_modules/playwright'),
+    path.resolve(__dirname, '../../../work-ambar/node_modules/playwright'),
+  ].filter(Boolean);
+
+  for (const mod of candidates) {
+    try {
+      return require(mod);
+    } catch {
+      // Try next resolution candidate.
+    }
+  }
+  throw new Error(
+    'Playwright not found. Install `playwright` or set PLAYWRIGHT_PATH=/path/to/playwright.',
+  );
+}
+
+const { chromium } = resolvePlaywright();
+
+function resolveChromeBin() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
+    return process.env.CHROME_PATH;
+  }
+  // Prefer Playwright's own bundled Chromium when installed.
+  try {
+    const bundled = chromium.executablePath();
+    if (bundled && fs.existsSync(bundled)) return undefined;
+  } catch {
+    // Fall through to system Chrome discovery.
+  }
+  const systemCandidates = [
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ];
+  for (const bin of systemCandidates) {
+    if (fs.existsSync(bin)) return bin;
+  }
+  return undefined;
+}
+
+function resolvePythonBin() {
+  const candidates = [
+    process.env.PYTHON_BIN,
+    path.resolve(__dirname, '../../work-ambar/py/bin/python'),
+    path.resolve(__dirname, '../../../work-ambar/py/bin/python'),
+  ].filter(Boolean);
+  for (const bin of candidates) {
+    if (fs.existsSync(bin)) return bin;
+  }
+  return 'python3';
+}
+
+const CHROME_BIN = resolveChromeBin();
+const PYTHON_BIN = resolvePythonBin();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -72,10 +129,9 @@ function startStaticServer(root = AMBAR_ROOT) {
 }
 
 async function launchChrome() {
-  return chromium.launch({
-    executablePath: CHROME_BIN,
-    args: LAUNCH_ARGS,
-  });
+  const opts = { args: LAUNCH_ARGS };
+  if (CHROME_BIN) opts.executablePath = CHROME_BIN;
+  return chromium.launch(opts);
 }
 
 // Opens a clean browser context + page with pointerlock stub, error collector,
@@ -131,8 +187,9 @@ async function openGamePage(
     window.__holdClock = () =>
       new Promise((resolve) => {
         window.__hold = true;
+        let tries = 0;
         const poll = () => {
-          if (queue.length > 0) resolve(queue.length);
+          if (queue.length > 0 || tries++ > 120) resolve(queue.length);
           else realRaf(poll);
         };
         poll();
@@ -147,6 +204,10 @@ async function openGamePage(
         'drawElementsInstanced',
         'drawArraysInstanced',
         'clear',
+        'blitFramebuffer',
+        'generateMipmap',
+        'copyTexImage2D',
+        'copyTexSubImage2D',
       ]) {
         const orig = proto[fn];
         if (typeof orig !== 'function') continue;
@@ -190,7 +251,25 @@ async function holdClock(page) {
   });
 }
 
-// Start the game cleanly via QA hook or primary title button.
+// Click (or tap on touch devices) the real primary title Begin button (ZERO qa.* shortcut).
+async function clickBeginReal(page, { touch = false } = {}) {
+  const btn = page
+    .locator('#begin, #go, button[data-action="begin"], button:has-text("Begin"), button:has-text("BEGIN")')
+    .first();
+  await btn.waitFor({ state: 'visible', timeout: 20000 });
+  if (touch) {
+    await btn.tap();
+  } else {
+    await btn.click();
+  }
+  await page.waitForFunction(
+    () => Boolean(window.ambar?.now?.started),
+    null,
+    { timeout: 15000, polling: 30 },
+  );
+}
+
+// Start the game cleanly via QA hook or primary title button (for targeted visual tests).
 async function startGame(page) {
   await page.evaluate(() => {
     if (window.ambar?.qa?.start) {
@@ -252,20 +331,19 @@ async function snap(page, filePath, opts = {}) {
   return page.screenshot({ path: filePath, timeout: 90000, ...opts });
 }
 
-// Build side-by-side contact sheet via Vesper's read-only sheet.py.
+// Build side-by-side contact sheet via portable local tests/_sheets.py.
 function makeContactSheet(outPng, inputPngs, cols = 3) {
   if (!inputPngs.length) return null;
-  execFileSync(PYTHON_BIN, [path.join(VESPER_SCRIPTS, 'sheet.py'), outPng, ...inputPngs], {
-    env: { ...process.env, COLS: String(cols) },
+  execFileSync(PYTHON_BIN, [SHEETS_SCRIPT, 'sheet', outPng, String(cols), ...inputPngs], {
     stdio: 'inherit',
   });
   return outPng;
 }
 
-// Build colour + greyscale + 160px thumbnail comparison sheet via Vesper's read-only value.py.
+// Build colour + greyscale + 160px thumbnail comparison sheet via portable local tests/_sheets.py.
 function makeValueSheet(outPng, inputPngs) {
   if (!inputPngs.length) return null;
-  execFileSync(PYTHON_BIN, [path.join(VESPER_SCRIPTS, 'value.py'), outPng, ...inputPngs], {
+  execFileSync(PYTHON_BIN, [SHEETS_SCRIPT, 'value', outPng, ...inputPngs], {
     stdio: 'inherit',
   });
   return outPng;
@@ -273,17 +351,9 @@ function makeValueSheet(outPng, inputPngs) {
 
 // Check that a saved PNG is not blank/flat (single solid color).
 function measureImageStats(pngPath) {
-  const out = execFileSync(
-    PYTHON_BIN,
-    [
-      '-c',
-      `import sys, numpy as np; from PIL import Image; ` +
-        `im = np.asarray(Image.open(sys.argv[1]).convert('RGB'), dtype=np.float32); ` +
-        `print(f'{im.mean():.2f} {im.std():.2f} {im.shape[1]} {im.shape[0]}')`,
-      pngPath,
-    ],
-    { encoding: 'utf8' },
-  ).trim();
+  const out = execFileSync(PYTHON_BIN, [SHEETS_SCRIPT, 'stats', pngPath], {
+    encoding: 'utf8',
+  }).trim();
   const [mean, std, w, h] = out.split(/\s+/).map(Number);
   return { mean, std, width: w, height: h };
 }
@@ -306,14 +376,13 @@ function parseCli(argv, defaultOut) {
 
 module.exports = {
   AMBAR_ROOT,
-  WORK_DIR,
   PYTHON_BIN,
   CHROME_BIN,
-  VESPER_SCRIPTS,
   startStaticServer,
   launchChrome,
   openGamePage,
   holdClock,
+  clickBeginReal,
   startGame,
   advanceFrames,
   snap,

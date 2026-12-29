@@ -119,7 +119,7 @@ export function makeWarden(scene, look, world, { onYield = null, onPhaseChange =
 
   const visual = createFighterVisual(scene, look, {
     archetype: 'storm_warden',
-    scale: 1.0, // Exact 1.0x hero height (1.80 m) — never a giant!
+    scale: 1.05, // Option A Bell-Foundry Marshal veteran stature (~1.05x Kavi, never a giant!)
     palette: WARDEN_PALETTE,
     isBoss: true,
     faceMap,

@@ -967,6 +967,531 @@ function buildRunoffSpouts(look, spouts) {
   return { mesh, mat };
 }
 
+// Foreground clay oil diya lamp + father's cracked bronze bell-shard (Title C & Premise C opening).
+function addDiyaAndShard(bowlB, flameB, x, baseY, z, lightList = null) {
+  if (lightList) {
+    lightList.push([x, baseY + 0.45, z]);
+  }
+  // Pinched terracotta clay oil diya saucer + warm oil pool + pinched wick spout.
+  bowlB.addPrism(x, baseY, z, 0.14, 0.22, 0.08, 8, [0.96, 0.52, 0.30]);
+  bowlB.addPrism(x, baseY + 0.08, z, 0.22, 0.20, 0.05, 8, [1.06, 0.62, 0.36]);
+  bowlB.addBox(x + 0.20, baseY + 0.08, z - 0.06, 0.14, 0.06, 0.10, [1.02, 0.56, 0.32], -0.3);
+  // Warm flickering teardrop flame sitting neatly on the pinched wick lip.
+  const fx = x + 0.20;
+  const fz = z - 0.06;
+  const fy = baseY + 0.11;
+  const h = 0.28;
+  for (let i = 0; i < 2; i++) {
+    const a = i * Math.PI * 0.5 + 0.35;
+    const c = Math.cos(a) * 0.12;
+    const s = Math.sin(a) * 0.12;
+    flameB.addQuad(
+      [fx - c, fy, fz - s], [fx + c, fy, fz + s],
+      [fx + c * 0.85, fy + h * 0.5, fz + s * 0.85], [fx - c * 0.85, fy + h * 0.5, fz - s * 0.85],
+      [0, 1, 0], [1, 1, 1], 0, 0, 1, 0.5,
+    );
+    flameB.addQuad(
+      [fx - c * 0.85, fy + h * 0.5, fz - s * 0.85], [fx + c * 0.85, fy + h * 0.5, fz + s * 0.85],
+      [fx + c * 0.55, fy + h, fz + s * 0.55], [fx - c * 0.55, fy + h, fz - s * 0.55],
+      [0, 1, 0], [1, 1, 1], 0, 0.5, 1, 1,
+    );
+  }
+  // Father's cracked verdigris-gold cast bronze bell-shard resting beside the diya.
+  const sx = x - 0.36;
+  const sz = z + 0.18;
+  bowlB.addBox(sx, baseY + 0.035, sz, 0.32, 0.055, 0.22, [0.58, 0.78, 0.66], 0.42);
+  bowlB.addBox(sx + 0.11, baseY + 0.045, sz - 0.06, 0.16, 0.045, 0.14, [1.12, 0.88, 0.48], -0.25);
+  bowlB.addBox(sx - 0.10, baseY + 0.025, sz + 0.08, 0.14, 0.035, 0.10, [0.48, 0.68, 0.58], 0.88);
+}
+
+// Sculpted stylized low-poly stranded caravan travellers, hanging brass/clay lanterns, and broad
+// unfurling shelter canopies across Sanctuaries I-IV (ONLY 3 extra draw calls, ~4.8k tris total).
+function buildLivingShelters(look) {
+  const uShelterLit = { value: new THREE.Vector4(0, 0, 0, 0) };
+
+  // 21 varied caravan travellers (zero adjacent twins: varied heights, stances, staffs, shawls, facing yaws!).
+  // 13 across Sanctuary I's North Pavilion terraces & Chand Baori East/West steps + 8 in Sanctuaries II-IV.
+  const people = [
+    // Sanctuary I — East North Pavilion terrace (3 distinct figures prominently framed in Bell I pan!)
+    { bell: 0, x: 9.6,  y: 4.5, z: -47.2, dx: -0.2, dz: 3.1, yaw: -0.35, hScale: 1.06, staff: true,  armLift: 0.22, col: [0.24, 0.34, 0.56], shawl: [0.96, 0.68, 0.24], hood: [0.20, 0.26, 0.44] },
+    { bell: 0, x: 11.7, y: 4.5, z: -47.6, dx: -0.1, dz: 2.9, yaw: -0.55, hScale: 0.90, staff: false, armLift: 0.14, col: [0.78, 0.30, 0.20], shawl: [0.96, 0.80, 0.52], hood: [0.80, 0.34, 0.22] },
+    { bell: 0, x: 14.0, y: 4.5, z: -47.9, dx: -0.4, dz: 3.2, yaw: -0.68, hScale: 0.99, staff: false, armLift: 0.26, col: [0.56, 0.34, 0.24], shawl: [0.94, 0.62, 0.22], hood: [0.92, 0.78, 0.56] },
+    // Sanctuary I — West North Pavilion terrace (2 figures balancing the terrace naturally)
+    { bell: 0, x: -9.6,  y: 4.5, z: -47.3, dx: 0.3, dz: 3.2, yaw: 0.42, hScale: 1.02, staff: true,  armLift: 0.24, col: [0.76, 0.34, 0.18], shawl: [0.96, 0.82, 0.56], hood: [0.78, 0.36, 0.20] },
+    { bell: 0, x: -12.1, y: 4.5, z: -47.8, dx: 0.2, dz: 2.8, yaw: 0.58, hScale: 0.86, staff: false, armLift: 0.12, col: [0.30, 0.38, 0.58], shawl: [0.95, 0.66, 0.26], hood: [0.26, 0.34, 0.52] },
+    // Sanctuary I — East Chand Baori zig-zag galleries (step westward -X onto lit steps; visible in Cut 2 & Bell I pan!)
+    { bell: 0, x: 18.4, y: 5.6,  z: -36.8, dx: -1.7, dz: 0.2,  yaw: -1.35, hScale: 1.04, staff: true,  armLift: 0.24, col: [0.76, 0.38, 0.20], shawl: [0.98, 0.76, 0.38], hood: [0.84, 0.46, 0.22] },
+    { bell: 0, x: 18.4, y: 5.6,  z: -26.2, dx: -1.7, dz: -0.2, yaw: -1.65, hScale: 0.92, staff: false, armLift: 0.16, col: [0.30, 0.40, 0.60], shawl: [0.96, 0.84, 0.62], hood: [0.24, 0.32, 0.50] },
+    { bell: 0, x: 19.8, y: 10.8, z: -34.2, dx: -1.5, dz: 0.2,  yaw: -1.42, hScale: 0.98, staff: false, armLift: 0.22, col: [0.68, 0.28, 0.22], shawl: [0.96, 0.68, 0.28], hood: [0.90, 0.74, 0.50] },
+    { bell: 0, x: 19.8, y: 10.8, z: -21.5, dx: -1.5, dz: -0.1, yaw: -1.60, hScale: 1.05, staff: true,  armLift: 0.20, col: [0.38, 0.44, 0.56], shawl: [0.95, 0.78, 0.48], hood: [0.30, 0.36, 0.48] },
+    // Sanctuary I — West Chand Baori zig-zag galleries (step eastward +X onto lit steps!)
+    { bell: 0, x: -18.4, y: 5.6,  z: -36.2, dx: 1.7, dz: 0.1,  yaw: 1.38, hScale: 0.96, staff: false, armLift: 0.20, col: [0.80, 0.36, 0.18], shawl: [0.96, 0.80, 0.54], hood: [0.78, 0.34, 0.20] },
+    { bell: 0, x: -18.4, y: 5.6,  z: -24.8, dx: 1.7, dz: -0.2, yaw: 1.62, hScale: 1.04, staff: true,  armLift: 0.24, col: [0.28, 0.38, 0.58], shawl: [0.98, 0.70, 0.28], hood: [0.22, 0.30, 0.48] },
+    { bell: 0, x: -19.8, y: 10.8, z: -32.8, dx: 1.5, dz: 0.2,  yaw: 1.48, hScale: 0.88, staff: false, armLift: 0.16, col: [0.66, 0.30, 0.24], shawl: [0.94, 0.82, 0.60], hood: [0.88, 0.72, 0.48] },
+    { bell: 0, x: -19.8, y: 10.8, z: -20.5, dx: 1.5, dz: 0.0,  yaw: 1.55, hScale: 1.01, staff: false, armLift: 0.22, col: [0.42, 0.42, 0.52], shawl: [0.96, 0.66, 0.26], hood: [0.34, 0.36, 0.46] },
+    // Sanctuary II — Upper Gallery alcoves
+    { bell: 1, x: -14.8, y: 16.5, z: -114.0, dx: 1.4, dz: 0, yaw: 1.55, hScale: 1.02, staff: true,  armLift: 0.22, col: [0.78, 0.38, 0.22], shawl: [0.95, 0.76, 0.44], hood: [0.74, 0.34, 0.20] },
+    { bell: 1, x: 14.8,  y: 16.5, z: -114.0, dx: -1.4, dz: 0, yaw: -1.55, hScale: 0.94, staff: false, armLift: 0.18, col: [0.34, 0.42, 0.60], shawl: [0.92, 0.80, 0.60], hood: [0.28, 0.36, 0.52] },
+    { bell: 1, x: -14.8, y: 16.5, z: -128.0, dx: 1.4, dz: 0, yaw: 1.50, hScale: 0.98, staff: false, armLift: 0.20, col: [0.44, 0.38, 0.54], shawl: [0.96, 0.68, 0.30], hood: [0.88, 0.74, 0.52] },
+    { bell: 1, x: 14.8,  y: 16.5, z: -128.0, dx: -1.4, dz: 0, yaw: -1.50, hScale: 1.04, staff: true,  armLift: 0.24, col: [0.72, 0.34, 0.22], shawl: [0.94, 0.78, 0.52], hood: [0.68, 0.30, 0.20] },
+    // Sanctuary III — Gorge Overlook side niches
+    { bell: 2, x: -11.4, y: 28.0, z: -244.0, dx: 1.2, dz: 0.4, yaw: 1.15, hScale: 1.02, staff: true,  armLift: 0.22, col: [0.80, 0.42, 0.20], shawl: [0.95, 0.74, 0.40], hood: [0.76, 0.38, 0.20] },
+    { bell: 2, x: 11.4,  y: 28.0, z: -244.0, dx: -1.2, dz: 0.4, yaw: -1.15, hScale: 0.95, staff: false, armLift: 0.18, col: [0.36, 0.44, 0.60], shawl: [0.94, 0.82, 0.60], hood: [0.28, 0.36, 0.52] },
+    // Sanctuary IV — Upper Cloister arches
+    { bell: 3, x: -23.6, y: 32.5, z: -298.0, dx: 0.9, dz: 0, yaw: 1.55, hScale: 1.00, staff: true,  armLift: 0.22, col: [0.76, 0.36, 0.22], shawl: [0.96, 0.72, 0.34], hood: [0.72, 0.32, 0.20] },
+    { bell: 3, x: 23.6,  y: 32.5, z: -298.0, dx: -0.9, dz: 0, yaw: -1.55, hScale: 0.93, staff: false, armLift: 0.18, col: [0.32, 0.40, 0.58], shawl: [0.92, 0.82, 0.62], hood: [0.26, 0.34, 0.50] },
+  ];
+
+  // ---- Mesh 1: Articulated Draped Human Travellers + Brass Lantern Cages & Staffs ----
+  const pPos = [], pNorm = [], pCol = [], pBell = [], pStep = [], pRise = [], pIdx = [];
+  let pv = 0;
+
+  function addTravellerElliptic(p, cy, y0, y1, rx0, rz0, rx1, rz1, ox0, oz0, ox1, oz1, segs, col, r0, r1, capTop = true) {
+    const cyaw = Math.cos(p.yaw), syaw = Math.sin(p.yaw);
+    const toW = (lx, ly, lz) => [p.x + lx * cyaw + lz * syaw, p.y + ly, p.z - lx * syaw + lz * cyaw];
+    const toN = (nx, ny, nz) => [nx * cyaw + nz * syaw, ny, -nx * syaw + nz * cyaw];
+
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * TAU;
+      const a1 = ((i + 1) / segs) * TAU;
+      const am = (a0 + a1) * 0.5;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0);
+      const c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const nW = toN(Math.cos(am), 0.16, Math.sin(am));
+      const v0 = toW(ox0 + c0 * rx0, y0, oz0 + s0 * rz0);
+      const v1 = toW(ox0 + c1 * rx0, y0, oz0 + s1 * rz0);
+      const v2 = toW(ox1 + c1 * rx1, y1, oz1 + s1 * rz1);
+      const v3 = toW(ox1 + c0 * rx1, y1, oz1 + s0 * rz1);
+      const verts = [
+        [v0, r0], [v1, r0], [v2, r1], [v3, r1],
+      ];
+      for (let k = 0; k < 4; k++) {
+        pPos.push(verts[k][0][0], verts[k][0][1], verts[k][0][2]);
+        pNorm.push(nW[0], nW[1], nW[2]);
+        pCol.push(col[0], col[1], col[2]);
+        pBell.push(p.bell);
+        pStep.push(p.dx, 0, p.dz);
+        pRise.push(verts[k][1]);
+      }
+      pIdx.push(pv, pv + 1, pv + 2, pv, pv + 2, pv + 3);
+      pv += 4;
+    }
+    if (capTop) {
+      const capStart = pv;
+      const tc = toW(ox1, y1, oz1);
+      pPos.push(tc[0], tc[1], tc[2]);
+      pNorm.push(0, 1, 0);
+      pCol.push(col[0] * 1.06, col[1] * 1.04, col[2] * 1.02);
+      pBell.push(p.bell);
+      pStep.push(p.dx, 0, p.dz);
+      pRise.push(r1);
+      pv++;
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * TAU;
+        const vt = toW(ox1 + Math.cos(a) * rx1, y1, oz1 + Math.sin(a) * rz1);
+        pPos.push(vt[0], vt[1], vt[2]);
+        pNorm.push(0, 1, 0);
+        pCol.push(col[0] * 1.06, col[1] * 1.04, col[2] * 1.02);
+        pBell.push(p.bell);
+        pStep.push(p.dx, 0, p.dz);
+        pRise.push(r1);
+        pv++;
+      }
+      for (let i = 0; i < segs; i++) {
+        pIdx.push(capStart, capStart + 1 + ((i + 1) % segs), capStart + 1 + i);
+      }
+    }
+    void cy;
+  }
+
+  // Track exact world-space hanging lantern centers for Mesh 2 glow!
+  const lanternCoords = [];
+  const skinCol = [0.68, 0.44, 0.30];
+  const sandalCol = [0.34, 0.24, 0.18];
+  const brassCol = [0.95, 0.72, 0.30];
+  const woodCol = [0.46, 0.30, 0.18];
+
+  for (let i = 0; i < people.length; i++) {
+    const p = people[i];
+    const s = p.hScale;
+    const cyaw = Math.cos(p.yaw), syaw = Math.sin(p.yaw);
+
+    // 1. Staggered grounded feet / ankles (clearly breaks cylinder silhouette at the hem!).
+    addTravellerElliptic(p, 0, 0.00, 0.24 * s, 0.08 * s, 0.10 * s, 0.07 * s, 0.08 * s, -0.11 * s, -0.04 * s, -0.10 * s, -0.02 * s, 5, sandalCol, 0.0, 0.02, false);
+    addTravellerElliptic(p, 0, 0.00, 0.24 * s, 0.08 * s, 0.10 * s, 0.07 * s, 0.08 * s,  0.11 * s,  0.05 * s,  0.10 * s,  0.03 * s, 5, sandalCol, 0.0, 0.02, false);
+
+    // 2. Flared elliptical draped dhoti / robe skirt (wider across X than Z, natural hip taper!).
+    addTravellerElliptic(p, 0, 0.16 * s, 0.94 * s, 0.30 * s, 0.20 * s, 0.21 * s, 0.14 * s, 0, 0, 0, 0, 8, p.col, 0.02, 0.20, false);
+
+    // 3. Broad human shoulders & draped shawl cape (elliptical: 0.30m half-width X, 0.16m depth Z!).
+    addTravellerElliptic(p, 0, 0.90 * s, 1.40 * s, 0.22 * s, 0.15 * s, 0.28 * s, 0.15 * s, 0, 0, 0, 0.02 * s, 8, p.shawl, 0.20, 0.34, true);
+
+    // 4. Distinct sculpted neck + warm brown human face + draped Rajasthani turban / headscarf hood!
+    addTravellerElliptic(p, 0, 1.38 * s, 1.50 * s, 0.075 * s, 0.07 * s, 0.07 * s, 0.068 * s, 0, 0.02 * s, 0, 0.03 * s, 6, skinCol, 0.34, 0.37, false);
+    // Warm sculpted head/face oval facing forward (+Z local).
+    addTravellerElliptic(p, 0, 1.48 * s, 1.69 * s, 0.105 * s, 0.115 * s, 0.095 * s, 0.105 * s, 0, 0.04 * s, 0, 0.04 * s, 7, skinCol, 0.37, 0.40, true);
+    // Layered Rajasthani turban / draped rain-hood wrapping crown & back of head (leaving face clear!).
+    addTravellerElliptic(p, 0, 1.58 * s, 1.77 * s, 0.135 * s, 0.135 * s, 0.115 * s, 0.125 * s, 0, 0.01 * s, 0, -0.01 * s, 8, p.hood, 0.38, 0.42, true);
+    // Draped hood shawl-tail cascading neatly down the back of shoulders.
+    addTravellerElliptic(p, 0, 1.18 * s, 1.56 * s, 0.18 * s, 0.06 * s, 0.12 * s, 0.05 * s, 0, -0.14 * s, 0, -0.10 * s, 6, p.hood, 0.28, 0.38, false);
+
+    // 5. Left arm bent across chest (clutching shawl or holding tall caravan walking staff).
+    addTravellerElliptic(p, 0, 1.06 * s, 1.34 * s, 0.07 * s, 0.07 * s, 0.075 * s, 0.075 * s, -0.26 * s, 0.08 * s, -0.25 * s, 0.02 * s, 5, p.shawl, 0.26, 0.33, true);
+    addTravellerElliptic(p, 0, 1.02 * s, 1.12 * s, 0.055 * s, 0.055 * s, 0.06 * s, 0.06 * s, -0.10 * s, 0.16 * s, -0.24 * s, 0.09 * s, 5, skinCol, 0.25, 0.27, true);
+    if (p.staff) {
+      addTravellerElliptic(p, 0, 0.00, 1.82 * s, 0.026, 0.026, 0.022, 0.022, -0.32 * s, 0.18 * s, -0.30 * s, 0.16 * s, 5, woodCol, 0.0, 0.04, true);
+    }
+
+    // 6. Extended right upper arm + forearm holding out a hanging brass oil lantern!
+    const handX = 0.26 * s;
+    const handY = (1.16 + p.armLift) * s;
+    const handZ = 0.46 * s;
+    addTravellerElliptic(p, 0, 1.14 * s, 1.35 * s, 0.07 * s, 0.07 * s, 0.075 * s, 0.075 * s, 0.27 * s, 0.14 * s, 0.25 * s, 0.02 * s, 5, p.shawl, 0.28, 0.34, true);
+    addTravellerElliptic(p, 0, 1.12 * s, handY, 0.058 * s, 0.058 * s, 0.048 * s, 0.048 * s, 0.27 * s, 0.15 * s, handX, handZ, 5, skinCol, 0.28, 0.31, true);
+
+    // 7. Hanging brass lantern cage suspended beneath the outstretched hand!
+    const lanTopY = handY - 0.04;
+    const lanBotY = lanTopY - 0.30;
+    addTravellerElliptic(p, 0, lanTopY - 0.06, lanTopY + 0.02, 0.11, 0.11, 0.04, 0.04, handX, handZ, handX, handZ, 6, brassCol, 0.30, 0.31, true);
+    addTravellerElliptic(p, 0, lanBotY, lanBotY + 0.05, 0.08, 0.08, 0.10, 0.10, handX, handZ, handX, handZ, 6, brassCol, 0.28, 0.29, true);
+
+    // World position of the glowing flame inside this traveller's hanging lantern (at emerged lit=1 position!).
+    const wx = p.x + p.dx + handX * cyaw + handZ * syaw;
+    const wy = p.y + (lanBotY + lanTopY) * 0.5;
+    const wz = p.z + p.dz - handX * syaw + handZ * cyaw;
+    lanternCoords.push({ x: wx, y: wy, z: wz, r: 0.28, bell: p.bell });
+  }
+
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.Float32BufferAttribute(pPos, 3));
+  pGeo.setAttribute('normal', new THREE.Float32BufferAttribute(pNorm, 3));
+  pGeo.setAttribute('color', new THREE.Float32BufferAttribute(pCol, 3));
+  pGeo.setAttribute('aBell', new THREE.Float32BufferAttribute(pBell, 1));
+  pGeo.setAttribute('aStep', new THREE.Float32BufferAttribute(pStep, 3));
+  pGeo.setAttribute('aRise', new THREE.Float32BufferAttribute(pRise, 1));
+  pGeo.setIndex(pIdx);
+  pGeo.computeBoundingSphere();
+
+  const travellerMat = new THREE.ShaderMaterial({
+    uniforms: { ...look.uniforms, uShelterLit },
+    vertexColors: true,
+    vertexShader: /* glsl */ `
+      uniform vec4 uShelterLit;
+      attribute float aBell;
+      attribute vec3 aStep;
+      attribute float aRise;
+      varying vec3 vW;
+      varying vec3 vN;
+      varying vec3 vCol;
+      varying float vLit;
+      float pickLit(float idx) {
+        if (idx < 0.5) return uShelterLit.x;
+        if (idx < 1.5) return uShelterLit.y;
+        if (idx < 2.5) return uShelterLit.z;
+        return uShelterLit.w;
+      }
+      void main() {
+        float lit = smoothstep(0.0, 1.0, pickLit(aBell));
+        vLit = lit;
+        vec3 pos = position + aStep * lit;
+        // Huddle low in darkened storm alcoves before Bell rings; step out upright when lit!
+        pos.y -= aRise * (1.0 - lit);
+        vec4 wp = modelMatrix * vec4(pos, 1.0);
+        vW = wp.xyz;
+        vN = normalize(mat3(modelMatrix) * normal);
+        #if defined(USE_COLOR_ALPHA)
+          vCol = color.rgb;
+        #elif defined(USE_COLOR)
+          vCol = color;
+        #else
+          vCol = vec3(1.0);
+        #endif
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: COMMON_GLSL + /* glsl */ `
+      varying vec3 vW;
+      varying vec3 vN;
+      varying vec3 vCol;
+      varying float vLit;
+      void main() {
+        vec3 N = normalize(vN);
+        vec3 V = normalize(uEye - vW);
+        float ndl = max(dot(N, uSunDir), 0.0) * 0.72 + 0.22;
+        vec3 base = vCol * vCol; // linearize painterly Rajasthani cloth & skin tones
+        vec3 shd = mix(base * vec3(0.32, 0.40, 0.64), uStoneShadow, 0.42);
+        vec3 col = paint3(base * 1.24, base * 0.88, shd, ndl);
+        // Warm oil-lantern glow illuminating each emerged traveller's shawl & face!
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+        col += vec3(0.54, 0.23, 0.045) * vLit * (0.48 + 0.52 * fres);
+        gl_FragColor = vec4(applyFog(col, vW), 0.0);
+      }
+    `,
+  });
+  const travellersMesh = new THREE.Mesh(pGeo, travellerMat);
+  travellersMesh.name = 'ambar-shelter-travellers';
+  travellersMesh.frustumCulled = false;
+
+  // ---- Mesh 2: Warm Clay & Brass Lantern Glow Cores (held by travellers + Chand Baori step strings) ----
+  const lPos = [], lUv = [], lBell = [], lIdx = [];
+  let lv = 0;
+  function addLanternQuad(cx, cy, cz, r, bell) {
+    for (let i = 0; i < 2; i++) {
+      const a = i * Math.PI * 0.5 + 0.4;
+      const dx = Math.cos(a) * r;
+      const dz = Math.sin(a) * r;
+      const pts = [
+        [cx - dx, cy - r, cz - dz, 0, 0],
+        [cx + dx, cy - r, cz + dz, 1, 0],
+        [cx + dx, cy + r, cz + dz, 1, 1],
+        [cx - dx, cy + r, cz - dz, 0, 1],
+      ];
+      for (let k = 0; k < 4; k++) {
+        lPos.push(pts[k][0], pts[k][1], pts[k][2]);
+        lUv.push(pts[k][3], pts[k][4]);
+        lBell.push(bell);
+      }
+      lIdx.push(lv, lv + 1, lv + 2, lv, lv + 2, lv + 3);
+      lv += 4;
+    }
+  }
+  for (let i = 0; i < lanternCoords.length; i++) {
+    const lc = lanternCoords[i];
+    addLanternQuad(lc.x, lc.y, lc.z, lc.r, lc.bell);
+  }
+  // Extra warm gallery lantern garlands strung across Sanctuary I Chand Baori landings & North Pavilion arches.
+  for (const side of [-1, 1]) {
+    for (const lz of [-15, -23, -31, -39]) {
+      addLanternQuad(side * 16.4, 7.2, lz, 0.34, 0);
+      addLanternQuad(side * 18.4, 12.4, lz, 0.34, 0);
+    }
+    addLanternQuad(side * 10.6, 7.4, -42.4, 0.34, 0);
+    addLanternQuad(side * 14.4, 7.4, -42.4, 0.34, 0);
+  }
+  const lGeo = new THREE.BufferGeometry();
+  lGeo.setAttribute('position', new THREE.Float32BufferAttribute(lPos, 3));
+  lGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lUv, 2));
+  lGeo.setAttribute('aBell', new THREE.Float32BufferAttribute(lBell, 1));
+  lGeo.setIndex(lIdx);
+  lGeo.computeBoundingSphere();
+
+  const lanternMat = new THREE.ShaderMaterial({
+    uniforms: { ...look.uniforms, uShelterLit },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      uniform vec4 uShelterLit;
+      attribute float aBell;
+      varying vec2 vUv;
+      varying vec3 vW;
+      varying float vLit;
+      float pickLit(float idx) {
+        if (idx < 0.5) return uShelterLit.x;
+        if (idx < 1.5) return uShelterLit.y;
+        if (idx < 2.5) return uShelterLit.z;
+        return uShelterLit.w;
+      }
+      void main() {
+        vUv = uv;
+        vLit = smoothstep(0.0, 1.0, pickLit(aBell));
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vW = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: COMMON_GLSL + /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vW;
+      varying float vLit;
+      void main() {
+        if (vLit < 0.02) discard;
+        vec2 q = vUv * 2.0 - 1.0;
+        float r = length(q);
+        float halo = (1.0 - smoothstep(0.18, 1.0, r));
+        float flick = 0.88 + 0.14 * sin(uTime * 11.5 + vW.x * 2.1 + vW.z * 1.7);
+        float alpha = halo * vLit * 0.94;
+        if (alpha < 0.03) discard;
+        vec3 col = mix(vec3(1.18, 0.44, 0.06), vec3(1.50, 0.94, 0.36), 1.0 - smoothstep(0.0, 0.52, r)) * flick;
+        gl_FragColor = vec4(applyFog(col, vW), alpha);
+      }
+    `,
+  });
+  const lanternsMesh = new THREE.Mesh(lGeo, lanternMat);
+  lanternsMesh.name = 'ambar-shelter-lanterns';
+  lanternsMesh.frustumCulled = false;
+  lanternsMesh.renderOrder = 11;
+
+  // ---- Mesh 3: Broad Unfurling Terracotta / Saffron Shelter Canopies ----
+  const tPos = [], tNorm = [], tUv = [], tBell = [], tUnfurl = [], tCol = [], tIdx = [];
+  let tv = 0;
+  function addShelterTarpX(xWall, yTop, z0, z1, dirX, reach, drop, bell, col) {
+    const segs = 3;
+    for (let s = 0; s < segs; s++) {
+      const za = z0 + (z1 - z0) * (s / segs);
+      const zb = z0 + (z1 - z0) * ((s + 1) / segs);
+      const pts = [
+        [xWall, yTop, za, 0, 0, 0, 0, 0],
+        [xWall, yTop, zb, 1, 0, 0, 0, 0],
+        [xWall, yTop - 0.12, zb, 1, 1, dirX * reach, -drop, 0],
+        [xWall, yTop - 0.12, za, 0, 1, dirX * reach, -drop, 0],
+      ];
+      for (let k = 0; k < 4; k++) {
+        tPos.push(pts[k][0], pts[k][1], pts[k][2]);
+        tNorm.push(dirX * 0.25, 0.96, 0);
+        tUv.push(pts[k][3], pts[k][4]);
+        tUnfurl.push(pts[k][5], pts[k][6], pts[k][7]);
+        tBell.push(bell);
+        tCol.push(col[0], col[1], col[2]);
+      }
+      tIdx.push(tv, tv + 1, tv + 2, tv, tv + 2, tv + 3);
+      tv += 4;
+    }
+  }
+  function addShelterTarpZ(x0, x1, yTop, zWall, dirZ, reach, drop, bell, col) {
+    const segs = 3;
+    for (let s = 0; s < segs; s++) {
+      const xa = x0 + (x1 - x0) * (s / segs);
+      const xb = x0 + (x1 - x0) * ((s + 1) / segs);
+      const pts = [
+        [xa, yTop, zWall, 0, 0, 0, 0, 0],
+        [xb, yTop, zWall, 1, 0, 0, 0, 0],
+        [xb, yTop - 0.12, zWall, 1, 1, 0, -drop, dirZ * reach],
+        [xa, yTop - 0.12, zWall, 0, 1, 0, -drop, dirZ * reach],
+      ];
+      for (let k = 0; k < 4; k++) {
+        tPos.push(pts[k][0], pts[k][1], pts[k][2]);
+        tNorm.push(0, 0.96, dirZ * 0.25);
+        tUv.push(pts[k][3], pts[k][4]);
+        tUnfurl.push(pts[k][5], pts[k][6], pts[k][7]);
+        tBell.push(bell);
+        tCol.push(col[0], col[1], col[2]);
+      }
+      tIdx.push(tv, tv + 1, tv + 2, tv, tv + 2, tv + 3);
+      tv += 4;
+    }
+  }
+  for (const side of [-1, 1]) {
+    // Broad unfurling terracotta & saffron canopies directly over Sanctuary I's North Pavilion terraces!
+    const xA = side > 0 ? 8.0 : -16.8;
+    const xB = side > 0 ? 16.8 : -8.0;
+    addShelterTarpZ(xA, xB, 8.6, -45.4, 1, 3.6, 0.85, 0, side > 0 ? [0.84, 0.36, 0.14] : [0.88, 0.48, 0.14]);
+    // Chand Baori East & West stepwell gallery canopies.
+    addShelterTarpX(side * 20.8, 13.6, -15, -26, -side, 2.8, 0.68, 0, [0.76, 0.28, 0.14]);
+    addShelterTarpX(side * 20.8, 13.6, -28, -39, -side, 2.8, 0.68, 0, [0.88, 0.48, 0.12]);
+    addShelterTarpX(side * 19.0, 8.4, -17, -27, -side, 2.5, 0.58, 0, [0.86, 0.44, 0.14]);
+    addShelterTarpX(side * 19.0, 8.4, -29, -39, -side, 2.5, 0.58, 0, [0.74, 0.26, 0.14]);
+    // Sanctuary IV Upper Cloister tarps.
+    addShelterTarpX(side * 23.4, 36.2, -293, -303, -side, 2.1, 0.50, 3, [0.84, 0.40, 0.14]);
+    addShelterTarpX(side * 23.4, 36.2, -317, -327, -side, 2.1, 0.50, 3, [0.78, 0.28, 0.14]);
+  }
+  const tGeo = new THREE.BufferGeometry();
+  tGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+  tGeo.setAttribute('normal', new THREE.Float32BufferAttribute(tNorm, 3));
+  tGeo.setAttribute('uv', new THREE.Float32BufferAttribute(tUv, 2));
+  tGeo.setAttribute('color', new THREE.Float32BufferAttribute(tCol, 3));
+  tGeo.setAttribute('aBell', new THREE.Float32BufferAttribute(tBell, 1));
+  tGeo.setAttribute('aUnfurl', new THREE.Float32BufferAttribute(tUnfurl, 3));
+  tGeo.setIndex(tIdx);
+  tGeo.computeBoundingSphere();
+
+  const tarpMat = new THREE.ShaderMaterial({
+    uniforms: { ...look.uniforms, uShelterLit },
+    vertexColors: true,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      uniform vec4 uShelterLit;
+      uniform float uTime;
+      uniform float uAir;
+      attribute float aBell;
+      attribute vec3 aUnfurl;
+      varying vec3 vW;
+      varying vec3 vN;
+      varying vec3 vCol;
+      varying vec2 vUv;
+      float pickLit(float idx) {
+        if (idx < 0.5) return uShelterLit.x;
+        if (idx < 1.5) return uShelterLit.y;
+        if (idx < 2.5) return uShelterLit.z;
+        return uShelterLit.w;
+      }
+      void main() {
+        vUv = uv;
+        float lit = smoothstep(0.0, 1.0, pickLit(aBell));
+        float wave = sin(uTime * 5.2 + (position.x + position.z) * 0.9 + uv.y * 3.0) * 0.08 * uv.y * lit * (0.4 + 0.6 * uAir);
+        vec3 p = position + aUnfurl * (0.06 + 0.94 * lit) + vec3(0.0, wave, 0.0);
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vW = wp.xyz;
+        vN = normalize(mat3(modelMatrix) * normal);
+        #if defined(USE_COLOR_ALPHA)
+          vCol = color.rgb;
+        #elif defined(USE_COLOR)
+          vCol = color;
+        #else
+          vCol = vec3(1.0);
+        #endif
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: COMMON_GLSL + /* glsl */ `
+      varying vec3 vW;
+      varying vec3 vN;
+      varying vec3 vCol;
+      varying vec2 vUv;
+      void main() {
+        vec3 N = normalize(vN);
+        if (!gl_FrontFacing) N = -N;
+        float lit = max(dot(N, uSunDir), 0.0) * 0.72 + 0.24;
+        float border = step(0.84, vUv.y);
+        vec3 base = mix(vCol * vCol, vec3(0.85, 0.52, 0.14), border * 0.72);
+        vec3 col = paint3(base * 1.25, base * 0.88, mix(base * 0.4, uStoneShadow, 0.5), lit);
+        gl_FragColor = vec4(applyFog(col, vW), 0.0);
+      }
+    `,
+  });
+  const tarpsMesh = new THREE.Mesh(tGeo, tarpMat);
+  tarpsMesh.name = 'ambar-shelter-tarps';
+  tarpsMesh.frustumCulled = false;
+
+  return {
+    uShelterLit,
+    travellersMesh,
+    lanternsMesh,
+    tarpsMesh,
+    dispose() {
+      travellerMat.dispose();
+      lanternMat.dispose();
+      tarpMat.dispose();
+    },
+  };
+}
+
+// Hammered-bronze temple portcullis gate mesh (slides smoothly upward when its Sanctuary Bell rings!).
+function buildBellGateMesh(mat, width, height) {
+  const b = new GeoBuilder();
+  const barCount = Math.max(7, Math.round(width / 1.05));
+  const halfW = width * 0.5;
+  const brass = [1.05, 0.96, 0.84];
+  const darkBronze = [0.78, 0.74, 0.72];
+
+  // Vertical forged bronze spear bars.
+  for (let i = 0; i <= barCount; i++) {
+    const lx = -halfW + (i / barCount) * width;
+    b.addBox(lx, height * 0.5, 0, 0.13, height, 0.13, darkBronze);
+    // Pointed forged spear tip along bottom edge.
+    b.addPrism(lx, -0.22, 0, 0.04, 0.11, 0.24, 4, brass);
+  }
+  // 3 heavy horizontal cross-rails + central bronze temple-bell seal plate.
+  for (const ry of [0.55, height * 0.5, height - 0.32]) {
+    b.addBox(0, ry, 0, width + 0.2, 0.22, 0.22, brass);
+  }
+  b.addPrism(0, height * 0.5 - 0.45, 0, 0.65, 0.65, 0.90, 8, [1.14, 1.02, 0.82]);
+
+  const geo = b.toGeometry();
+  const mesh = new THREE.Mesh(geo, mat);
+  return mesh;
+}
+
 export function makeWorld(scene, look) {
   const root = new THREE.Group();
   root.name = 'ambar-world';
@@ -1357,6 +1882,11 @@ export function makeWorld(scene, look) {
       });
     }
 
+    // Title C & Premise C Foreground Prop: warm glowing clay diya + father's cracked bronze bell-shard!
+    addDiyaAndShard(brazierBowlBuilder, brazierFlameBuilder, -0.85, 24.0, 79.8, brazierLights);
+    // Companion diya & shard on Sanctuary I's Chand Baori South Rim ledge for wide rim framing.
+    addDiyaAndShard(brazierBowlBuilder, brazierFlameBuilder, -0.85, 16.0, 1.8, brazierLights);
+
     // 2 Waist-High Broken Auto-Vault Parapets at Z = +60 (H=1.1m) & Z = +38 (H=1.3m)
     // draped with narrow terracotta parkour affordance cloth strips.
     const parapets = [
@@ -1489,17 +2019,18 @@ export function makeWorld(scene, look) {
     // Bell I Arch at exact coordinate (0, 4.5, -46), H = 7.5 m.
     placeBellArch(1, 'bell-1', 0, 'sanctuary-1', 0, 4.5, -46, 7.5, false);
 
-    // Sanctuary I grounded ritual vignette (north terrace outside combat court) + 4 carved Makara waterspouts.
+    // Sanctuary I grounded ritual vignette (north terrace outside combat court) + 4 anchored Makara waterspouts.
     addRitualVignette(zw, brazierBowlBuilder, -10.4, 4.5, -43.0, 0.35);
     for (const side of [-1, 1]) {
       for (const mz of [-20.0, -32.0]) {
-        zw.addBox(side * 16.4, 8.35, mz, 1.4, 0.45, 0.55, [1.04, 1.0, 0.96]);
+        zw.addBox(side * 17.6, 8.35, mz, 3.8, 0.45, 0.55, [1.04, 1.0, 0.96]);
       }
     }
 
-    // ---- Passage I -> II: Colonnade Ascent (Z: -56 -> -92, W = 14m, Y: 4.5 -> 12.0) ----
-    zf.addSlopedRamp(-7.0, 7.0, -56, 4.5, -92, 12.0, 1.6, [0.96, 0.95, 0.98]);
-    addWalkRamp(-7.0, 7.0, -56, 4.5, -92, 12.0, 'sanctuary-1');
+    // ---- Passage I -> II: Colonnade Ascent (Z: -55.5 -> -92.5, W = 14m, Y: 4.5 -> 12.0) ----
+    // 0.5m generous overlap at BOTH -56 and -92 guarantees zero floating-point floor seams!
+    zf.addSlopedRamp(-7.0, 7.0, -55.5, 4.5, -92.5, 12.0, 1.8, [0.96, 0.95, 0.98]);
+    addWalkRamp(-7.0, 7.0, -55.5, 4.5, -92.5, 12.0, 'sanctuary-1');
 
     // Twin Parallel Sandstone Wall-Run Flanks at X = +/-6.5, Z = -64..-78.
     for (const side of [-1, 1]) {
@@ -1512,28 +2043,32 @@ export function makeWorld(scene, look) {
         `p12-wall-${side > 0 ? 'east' : 'west'}`,
         side * 6.5 - 0.35, side * 6.5 + 0.35, -78, -64, 4.5, 14.5, -side, 0,
       );
-      // Flanking colonnade arches & anchored banners whipping in travelling wind!
+      // Flanking colonnade arches, warm guiding braziers & anchored banners leading unmistakably to S2!
       for (const bz of [-60, -70, -80, -88]) {
-        const floorY = 4.5 + ((-56 - bz) / 36) * 7.5;
+        const floorY = 4.5 + ((-55.5 - bz) / 37.0) * 7.5;
         buildArticulatedPillar(zw, side * 5.8, floorY, bz, 0.52, 6.2);
         placeBanner(side * 5.2, floorY + 5.6, bz, 0.95, 3.4, side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+        if (bz === -70 || bz === -80) {
+          placeBrazier(side * 4.5, floorY, bz);
+        }
       }
     }
 
-    // 2 Vaulting Arches at Z = -62 & Z = -84 with central vaultable sandstone lintels + cloth affordance.
+    // 2 Monumental Passage Arches at Z = -62 & Z = -84 framing a wide unobstructed 5.2m central causeway,
+    // with optional vault ledges tucked onto alternating flanking lanes (zero center snag when running straight!).
     const passageVaults = [
-      { z: -62, y: 4.5 + (6 / 36) * 7.5, hint: 'hand' },
-      { z: -84, y: 4.5 + (28 / 36) * 7.5, hint: 'legs' },
+      { z: -62, xOff: -3.9, y: 4.5 + (6.5 / 37.0) * 7.5, hint: 'hand' },
+      { z: -84, xOff: 3.9, y: 4.5 + (28.5 / 37.0) * 7.5, hint: 'legs' },
     ];
     for (let i = 0; i < passageVaults.length; i++) {
       const pv = passageVaults[i];
       buildRecessedArch(zw, 0, pv.y, pv.z, 12.6, 6.8, 1.4, 0);
-      zw.addBox(0, pv.y + 0.55, pv.z, 6.0, 1.1, 0.78, [1.06, 1.01, 0.95]);
-      placeBanner(0, pv.y + 1.06, pv.z + 0.44, 1.35, 0.65, 0, -1);
-      addSolidBox(-3.0, 3.0, pv.y, pv.y + 1.1, pv.z - 0.4, pv.z + 0.4, `p12-vault-${i}`);
-      addVault(0, pv.z, 3.0, 0.42, pv.y, 1.1, 0, 1, 'arch-barrier', pv.hint);
-      placeBrazier(-4.6, pv.y, pv.z + 1.2);
-      placeBrazier(4.6, pv.y, pv.z + 1.2);
+      zw.addBox(pv.xOff, pv.y + 0.55, pv.z, 2.4, 1.1, 0.78, [1.06, 1.01, 0.95]);
+      placeBanner(pv.xOff, pv.y + 1.06, pv.z + 0.44, 1.15, 0.62, 0, -1);
+      addSolidBox(pv.xOff - 1.2, pv.xOff + 1.2, pv.y, pv.y + 1.1, pv.z - 0.4, pv.z + 0.4, `p12-vault-${i}`);
+      addVault(pv.xOff, pv.z, 1.2, 0.42, pv.y, 1.1, 0, 1, 'arch-barrier', pv.hint);
+      placeBrazier(-4.6, pv.y, pv.z + 1.4);
+      placeBrazier(4.6, pv.y, pv.z + 1.4);
     }
   }
 
@@ -2045,6 +2580,40 @@ export function makeWorld(scene, look) {
   const runoff = buildRunoffSpouts(look, runoffSpecs);
   root.add(runoff.mesh);
 
+  // 4. Premise C Living Caravan Travellers, Warm Clay Lanterns & Unfurling Shelter Tarps (3 draws total).
+  const shelters = buildLivingShelters(look);
+  root.add(shelters.travellersMesh, shelters.lanternsMesh, shelters.tarpsMesh);
+  const shelterTargets = [0, 0, 0, 0];
+  const shelterLevels = [0, 0, 0, 0];
+
+  // 5. Area 5 — 4 Physical Hammered-Bronze Bell Passage Gates (Z = -55, -151, -275, -345)
+  // with full-span anti-bypass solid colliders (y: -50..+120) so locked passages cannot be skipped!
+  const gateSpecs = [
+    { bellIdx: 0, z: -55.0, baseY: 4.5, width: 14.0, height: 7.4, spanX: 26.0 },
+    { bellIdx: 1, z: -151.0, baseY: 13.0, width: 12.0, height: 7.4, spanX: 26.0 },
+    { bellIdx: 2, z: -275.0, baseY: 28.0, width: 12.0, height: 7.4, spanX: 28.0 },
+    { bellIdx: 3, z: -345.0, baseY: 29.2, width: 16.0, height: 7.6, spanX: 28.0 },
+  ];
+  const bellGates = gateSpecs.map((gs) => {
+    const mesh = buildBellGateMesh(brazierMat, gs.width, gs.height);
+    mesh.name = `ambar-bell-gate-${gs.bellIdx}`;
+    mesh.position.set(0, gs.baseY, gs.z);
+    root.add(mesh);
+    const boxIdx = addSolidBox(
+      -gs.spanX, gs.spanX,
+      -50.0, 120.0,
+      gs.z - 0.8, gs.z + 0.8,
+      `bell-gate-${gs.bellIdx}`,
+    );
+    return {
+      ...gs,
+      mesh,
+      boxIdx,
+      open: false,
+      openT: 0,
+    };
+  });
+
   const bannerGeo = bannerBuilder.toGeometry();
   const bannerMesh = bannerGeo ? new THREE.Mesh(bannerGeo, bannerMat) : null;
   if (bannerMesh) {
@@ -2282,9 +2851,35 @@ export function makeWorld(scene, look) {
     return 'sanctuary-5';
   }
 
+  // Elevation-gated sanctuary query: falling or gliding underneath a higher sanctuary's floor
+  // NEVER reports that higher sanctuary (Area 5 anti-skip guarantee).
   function sanctuaryAt(pos) {
-    const z = typeof pos === 'number' ? pos : pos.z;
-    return sanctuaryAtZ(z);
+    if (typeof pos === 'number') return sanctuaryAtZ(pos);
+    if (!pos) return 'opening';
+    const z = pos.z;
+    const y = Number.isFinite(pos.y) ? pos.y : 999;
+    if (z > 6) return 'opening';
+    if (z > -92) return 'sanctuary-1';
+    if (z > -152) return y >= 9.0 ? 'sanctuary-2' : 'sanctuary-1';
+    if (z > -276) {
+      if (y >= 10.0) return 'sanctuary-3';
+      return 'sanctuary-1';
+    }
+    if (z > -346) {
+      if (y >= 22.0) return 'sanctuary-4';
+      return y >= 10.0 ? 'sanctuary-3' : 'sanctuary-1';
+    }
+    if (z <= -404) {
+      if (y >= 52.0 && Math.hypot(pos.x || 0, z + 424) <= 23.0) return 'sanctuary-5';
+      return y >= 22.0 ? 'sanctuary-4' : 'sanctuary-1';
+    }
+    if (y >= 26.0) return 'sanctuary-5';
+    return y >= 22.0 ? 'sanctuary-4' : 'sanctuary-1';
+  }
+
+  function isOnSummit(pos) {
+    if (!pos) return false;
+    return pos.z <= -404 && pos.y >= 54.0 && Math.hypot(pos.x, pos.z + 424) <= 22.0;
   }
 
   function getWaterY(x, z) {
@@ -2298,7 +2893,11 @@ export function makeWorld(scene, look) {
   }
 
   function getVoidY(pos) {
-    const s = sanctuaryAt(pos);
+    const z = typeof pos === 'number' ? pos : (pos ? pos.z : 0);
+    // Use Z-band (not downgraded sanctuaryAt) so gliding underneath higher sanctuaries
+    // IMMEDIATELY trips void recovery back to the last safe spot!
+    if (z <= -404) return 48.0;
+    const s = sanctuaryAtZ(z);
     if (s === 'opening') return 6.0;
     if (s === 'sanctuary-1') return 0.2;
     if (s === 'sanctuary-2') return 10.0;
@@ -2762,6 +3361,34 @@ export function makeWorld(scene, look) {
     return 0;
   }
 
+  function setGateOpen(bellIdx, open, { immediate = false } = {}) {
+    const idx = typeof bellIdx === 'number' ? bellIdx : Number(bellIdx);
+    const g = bellGates[idx];
+    if (!g) return false;
+    g.open = Boolean(open);
+    solidBoxes[g.boxIdx].active = !g.open;
+    if (immediate) {
+      g.openT = g.open ? 1 : 0;
+      g.mesh.position.y = g.baseY + g.openT * (g.height + 0.6);
+      g.mesh.visible = g.openT < 0.99;
+    }
+    return true;
+  }
+
+  function setBellShelterState(bellIdx, lit, { immediate = false } = {}) {
+    const idx = typeof bellIdx === 'number' ? bellIdx : Number(bellIdx);
+    if (idx < 0 || idx > 3) return false;
+    const val = lit ? 1 : 0;
+    shelterTargets[idx] = val;
+    if (immediate) {
+      shelterLevels[idx] = val;
+      shelters.uShelterLit.value.set(
+        shelterLevels[0], shelterLevels[1], shelterLevels[2], shelterLevels[3],
+      );
+    }
+    return true;
+  }
+
   function ringBell(idOrIndex) {
     const bell =
       typeof idOrIndex === 'number'
@@ -2773,6 +3400,10 @@ export function makeWorld(scene, look) {
     bell.vel = 2.6;
     bell.clapperVel = -4.2;
     bell.glowLevel = 1.0;
+    if (bell.index >= 0 && bell.index < 4) {
+      setGateOpen(bell.index, true);
+      setBellShelterState(bell.index, true);
+    }
     if (linkedWater) {
       linkedWater.addRipple(bell.pos.x, bell.pos.z, 2.5);
     }
@@ -2850,6 +3481,10 @@ export function makeWorld(scene, look) {
       b.clapperPivot.rotation.set(0, 0, 0);
       b.mat.uniforms.uRingGlow.value = 0;
     }
+    for (let i = 0; i < bellGates.length; i++) {
+      setGateOpen(i, false, { immediate: true });
+      setBellShelterState(i, false, { immediate: true });
+    }
     for (let i = 0; i < chimeSpecs.length; i++) chimeSpecs[i].lastAt = -99;
     for (let i = 0; i < woodPool.length; i++) woodPool[i].active = false;
     for (let i = 0; i < stonePool.length; i++) stonePool[i].active = false;
@@ -2878,6 +3513,34 @@ export function makeWorld(scene, look) {
         sp.collapsed = true;
         sp.mesh.visible = false;
       }
+    }
+
+    // Smoothly slide unlocked hammered-bronze bell passage gates upward into the arch lintel.
+    for (let i = 0; i < bellGates.length; i++) {
+      const g = bellGates[i];
+      const want = g.open ? 1 : 0;
+      if (Math.abs(g.openT - want) > 0.0005) {
+        g.openT += (want - g.openT) * (1 - Math.exp(-3.4 * step));
+        if (Math.abs(g.openT - want) <= 0.002) g.openT = want;
+        g.mesh.position.y = g.baseY + g.openT * (g.height + 0.6);
+        g.mesh.visible = g.openT < 0.99;
+      }
+    }
+
+    // Smoothly emerge caravan travellers, glow clay lanterns, and unfurl shelter tarps as bells ring.
+    let shelterDirty = false;
+    for (let i = 0; i < 4; i++) {
+      const want = shelterTargets[i];
+      if (Math.abs(shelterLevels[i] - want) > 0.0005) {
+        shelterLevels[i] += (want - shelterLevels[i]) * (1 - Math.exp(-2.6 * step));
+        if (Math.abs(shelterLevels[i] - want) <= 0.002) shelterLevels[i] = want;
+        shelterDirty = true;
+      }
+    }
+    if (shelterDirty) {
+      shelters.uShelterLit.value.set(
+        shelterLevels[0], shelterLevels[1], shelterLevels[2], shelterLevels[3],
+      );
     }
 
     // Damped pendulum physics for all 5 sacred bronze bells & hanging clappers.
@@ -2937,7 +3600,12 @@ export function makeWorld(scene, look) {
     getBells: () => bells,
     ringBell,
     setBellReady,
+    setGateOpen,
+    setBellShelterState,
+    isGateOpen: (idx) => Boolean(bellGates[idx]?.open),
+    isBellShelterLit: (idx) => Boolean(shelterTargets[idx] > 0.5),
     sanctuaryAt,
+    isOnSummit,
     getWaterY,
     getVoidY,
     resetHazards,
@@ -2965,6 +3633,7 @@ export function makeWorld(scene, look) {
         jaliCount: jaliPlacements.length,
         monolithCount: monolithPlacements.length,
         bells: bells.length,
+        gates: bellGates.length,
         thermals: thermals.length,
         vaults: vaultables.length,
         wallRuns: wallRuns.length,
@@ -2986,6 +3655,7 @@ export function makeWorld(scene, look) {
       chimes.mat.dispose();
       blossoms.mat.dispose();
       runoff.mat.dispose();
+      shelters.dispose();
       for (const b of bells) b.mat.dispose();
     },
   };

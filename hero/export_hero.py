@@ -250,8 +250,13 @@ def build_rig(character: str, body_npz: str):
 
 def compute_capsules(char, parts: dict[str, M.Piece]) -> dict[str, tuple[str, np.ndarray, float]]:
     """Compute bind-pose limb capsule radii identical to touch.py (+6 mm safety buffer for zero mid-frame overlap)."""
-    all_v = np.concatenate([parts["body"].v, parts["face"].v], axis=0)
-    all_w = np.concatenate([parts["body"].a[:, 10 : 10 + len(M.BONES)], parts["face"].a[:, 10 : 10 + len(M.BONES)]], axis=0)
+    v_parts = [parts["body"].v, parts["face"].v]
+    w_parts = [parts["body"].a[:, 10 : 10 + len(M.BONES)], parts["face"].a[:, 10 : 10 + len(M.BONES)]]
+    if "warden-mask" in parts and len(parts["warden-mask"].f):
+        v_parts.append(parts["warden-mask"].v)
+        w_parts.append(parts["warden-mask"].a[:, 10 : 10 + len(M.BONES)])
+    all_v = np.concatenate(v_parts, axis=0)
+    all_w = np.concatenate(w_parts, axis=0)
     dom = all_w.argmax(1)
 
     def pt_seg_dist(pt, a, b):
@@ -271,6 +276,7 @@ def compute_capsules(char, parts: dict[str, M.Piece]) -> dict[str, tuple[str, np
         rad = (float(np.percentile(pt_seg_dist(own, A, Z), 60)) if len(own) else 0.032) + 0.015
         z_local = np.array(char.rest[a_name].inverted() @ Vector(Z.tolist()), dtype=float)
         caps[k] = (a_name, z_local, rad)
+    print("  solver capsule radii (mm):", {k: round(v[2] * 1000) for k, v in caps.items()}, flush=True)
     return caps
 
 
@@ -628,7 +634,7 @@ def retarget_universal_lib(char, apply_fingers, lib_idx: int, clips: dict[str, t
             bpy.data.actions.remove(a)
 
 
-def skin_mesh(char, name: str, piece: M.Piece, know: dict, split_weights: dict, uv=None, shapes: bool = False):
+def skin_mesh(char, name: str, piece: M.Piece, know: dict, split_weights: dict, uv=None, shapes: bool = False, keep_color: bool = False):
     me = bpy.data.meshes.new(name)
     me.from_pydata(piece.v.tolist(), [], piece.f.tolist())
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
@@ -637,11 +643,11 @@ def skin_mesh(char, name: str, piece: M.Piece, know: dict, split_weights: dict, 
     bpy.context.scene.collection.objects.link(obj)
     me.materials.append(bpy.data.materials.new(name))
 
-    if uv is None:
+    if uv is None or keep_color:
         ca = me.color_attributes.new("Color", "BYTE_COLOR", "POINT")
         ca.data.foreach_set("color", piece.a[:, 6:10].ravel())
         me.color_attributes.active_color_index = 0
-    else:
+    if uv is not None:
         uv_layer = me.uv_layers.new()
         loop_v = np.zeros(len(me.loops), dtype=int)
         me.loops.foreach_get("vertex_index", loop_v)
@@ -681,13 +687,12 @@ def skin_mesh(char, name: str, piece: M.Piece, know: dict, split_weights: dict, 
             delta = piece.a[:, 10 + len(M.BONES) + 3 * k_idx : 10 + len(M.BONES) + 3 * k_idx + 3]
             sk = obj.shape_key_add(name=sname, from_mix=False)
             sk.data.foreach_set("co", (piece.v + delta).ravel())
-            # CRITICAL (Blender 5.3): explicitly zero every morph weight so neutral face is open & calm!
             sk.value = 0.0
         _ = basis
 
     obj.parent = char.arm
     obj.modifiers.new("Armature", "ARMATURE").object = char.arm
-    print(f"  skinned {name:5s}: {len(piece.v):6d} verts, {len(piece.f):6d} tris")
+    print(f"  skinned {name:11s}: {len(piece.v):6d} verts, {len(piece.f):6d} tris")
     return obj
 
 
@@ -735,17 +740,20 @@ def main() -> None:
         if clips:
             retarget_universal_lib(char, apply_fingers, lib_idx, clips, keep_names, capsules)
 
-    # 4. Skin body (vertex colors) and face (millimeter UV + lash + 4 zeroed morph shape keys)
+    # 4. Skin body, face, and optional 3D `warden-mask` (BOTH COLOR_0 + TEXCOORD_0 for Phase 2 cracks!)
     skin_mesh(char, "body", parts["body"], know, split_weights)
     u_face = M.face_uv(parts["face"].v, J)
     u_lash = np.tile([0.015, 0.985], (len(parts["lash"].v), 1))
     face_joined = M.join(parts["face"], parts["lash"])
     skin_mesh(char, "face", face_joined, know, split_weights, uv=np.concatenate([u_face, u_lash], axis=0), shapes=True)
+    if "warden-mask" in parts and len(parts["warden-mask"].f):
+        u_mask = M.face_uv(parts["warden-mask"].v, J)
+        skin_mesh(char, "warden-mask", parts["warden-mask"], know, split_weights, uv=u_mask, shapes=False, keep_color=True)
 
     # 5. Export GLB cleanly (Y-up for Three.js)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in bpy.data.objects:
-        if obj.type == "ARMATURE" or obj.name in ("body", "face"):
+        if obj.type == "ARMATURE" or obj.name in ("body", "face", "warden-mask"):
             obj.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=str(out_path),

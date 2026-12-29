@@ -23,10 +23,11 @@ const REQUIRED_CUES = [
   // Movement (8)
   'step_stone', 'step_water', 'vault_whoosh', 'wall_run',
   'dive_roll', 'wind_glide', 'land_light', 'land_heavy',
-  // Combat (14)
+  // Combat (15)
   'swing', 'hit_light', 'hit_heavy', 'hit_kick', 'deflect_clang',
-  'posture_break', 'throw_whoosh', 'jali_shatter', 'pillar_slam',
-  'water_plunge', 'enemy_warn', 'player_hurt', 'boss_phase', 'mask_shatter',
+  'strike_clink', 'posture_break', 'throw_whoosh', 'jali_shatter',
+  'pillar_slam', 'water_plunge', 'enemy_warn', 'player_hurt',
+  'boss_phase', 'mask_shatter',
   // World / Ritual (5)
   'bell_ring', 'wind_chime', 'dawn_swell', 'rain_bed', 'ui_tap',
 ];
@@ -323,13 +324,29 @@ function createMockAudioContext() {
 // ============================================================================
 // 3. REAL CHROMIUM OFFLINEAUDIOCONTEXT LOUDNESS & PHONE-SPEAKER AUDIT
 // ============================================================================
-const WORK_PW = '/home/antigravity/work-ambar/node_modules/playwright';
-const CHROME_BIN = '/usr/bin/google-chrome';
-
-if (!OFFLINE_ONLY && fs.existsSync(WORK_PW) && fs.existsSync(CHROME_BIN)) {
-  console.log('\n=== 3. Real WebAudio OfflineAudioContext & Phone-Speaker Audit ===');
+function resolvePlaywright() {
   const require = createRequire(import.meta.url);
-  const { chromium } = require(WORK_PW);
+  const candidates = [
+    process.env.PLAYWRIGHT_PATH,
+    'playwright',
+    path.resolve(ROOT, '../../work-ambar/node_modules/playwright'),
+  ].filter(Boolean);
+  for (const cand of candidates) {
+    try {
+      return require(cand);
+    } catch {}
+  }
+  return null;
+}
+
+const pw = OFFLINE_ONLY ? null : resolvePlaywright();
+const chromePath =
+  process.env.CHROME_PATH ||
+  (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined);
+
+if (pw) {
+  console.log('\n=== 3. Real WebAudio OfflineAudioContext & Phone-Speaker Audit ===');
+  const { chromium } = pw;
 
   const server = http.createServer((req, res) => {
     const cleanUrl = (req.url || '/').split('?')[0];
@@ -354,7 +371,7 @@ if (!OFFLINE_ONLY && fs.existsSync(WORK_PW) && fs.existsSync(CHROME_BIN)) {
   const { port } = server.address();
 
   const browser = await chromium.launch({
-    executablePath: CHROME_BIN,
+    ...(chromePath ? { executablePath: chromePath } : {}),
     args: ['--no-sandbox', '--disable-gpu', '--autoplay-policy=no-user-gesture-required'],
   });
   const page = await browser.newPage();
@@ -488,6 +505,24 @@ if (!OFFLINE_ONLY && fs.existsSync(WORK_PW) && fs.existsSync(CHROME_BIN)) {
   }
 
   // Hierarchy & craft laws
+  if (byName.deflect_clang && byName.strike_clink) {
+    const gap = byName.deflect_clang.lufs - byName.strike_clink.lufs;
+    const combatOthers = [
+      'hit_light', 'hit_heavy', 'hit_kick', 'posture_break', 'jali_shatter',
+      'pillar_slam', 'water_plunge', 'enemy_warn', 'player_hurt', 'boss_phase', 'mask_shatter',
+    ].filter((k) => byName[k]);
+    const loudestOther = Math.max(...combatOthers.map((k) => byName[k].lufs));
+    if (byName.deflect_clang.lufs > loudestOther) {
+      pass(`Area 2 Crown Jewel: deflect_clang (${byName.deflect_clang.lufs} LUFS, peak ${byName.deflect_clang.peak}) leads all combat cues (next: ${loudestOther} LUFS)`);
+    } else {
+      fail(`deflect_clang (${byName.deflect_clang.lufs}) must beat all other combat cues (loudest other: ${loudestOther})`);
+    }
+    if (gap >= 6.0 && byName.strike_clink.seconds <= 0.25 && byName.deflect_clang.seconds > byName.strike_clink.seconds * 3) {
+      pass(`Deflect vs Iron-Guard Bounce contrast: deflect_clang (${byName.deflect_clang.lufs} LUFS, ${byName.deflect_clang.seconds}s) beats dull strike_clink (${byName.strike_clink.lufs} LUFS, ${byName.strike_clink.seconds}s) by +${gap.toFixed(1)} dB`);
+    } else {
+      fail(`deflect_clang vs strike_clink contrast too small: deflect=${JSON.stringify(byName.deflect_clang)} clink=${JSON.stringify(byName.strike_clink)}`);
+    }
+  }
   if (byName.hit_light && byName.swing) {
     const diff = byName.hit_light.lufs - byName.swing.lufs;
     if (diff >= 3.0) pass(`Contact > Swing hierarchy: hit_light (${byName.hit_light.lufs}) is +${diff.toFixed(1)} dB over swing (${byName.swing.lufs})`);
@@ -506,9 +541,9 @@ if (!OFFLINE_ONLY && fs.existsSync(WORK_PW) && fs.existsSync(CHROME_BIN)) {
   } else {
     fail(`rain_bed levels out of range: storm=${JSON.stringify(rainStorm)} clear=${JSON.stringify(rainClear)}`);
   }
-  const bellsOk = bellChecks.every((b) => b.peak <= 0.98 && b.phoneDrop >= -6 && b.lufs >= -24);
+  const bellsOk = bellChecks.every((b) => b.peak <= 0.95 && b.phoneDrop >= -6 && b.lufs >= -18);
   if (bellsOk) {
-    pass(`deflect_clang bell pitches 0..4 all balanced (${bellChecks.map((b) => b.lufs).join(', ')} LUFS)`);
+    pass(`deflect_clang bell pitches 0..4 all strong & clip-free (${bellChecks.map((b) => b.lufs).join(', ')} LUFS, max peak ${Math.max(...bellChecks.map((b) => b.peak))})`);
   } else {
     fail(`deflect_clang bell pitch balance issue: ${JSON.stringify(bellChecks)}`);
   }

@@ -207,7 +207,7 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
   function tryStartVault() {
     if (vaultCooldown > 0 || !world?.findVault) return false;
     const hSpeed = movement.horizSpeed;
-    if (hSpeed < T.vaultMinSpeed || movement.wishLen < 0.15) return false;
+    if (movement.wishLen < 0.15) return false;
 
     computeForwardDir(forwardDir);
     const wishAlign = movement.wish.x * forwardDir.x + movement.wish.z * forwardDir.z;
@@ -236,8 +236,11 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
       const proj = dx * vaultDir.x + dz * vaultDir.z;
       if (Number.isFinite(proj) && proj > 0.2) distToCenter = proj;
     }
-    // Wait until within crisp takeoff reach (~2.15m) so the vault arc clears directly over stone!
+    // Wait until within crisp takeoff reach (~2.25m). If physically wedged right against the face
+    // (`<= 1.05m`) while pushing full-forward (`wishLen >= 0.45`), allow vaulting over from rest.
     if (distToCenter > 2.25) return false;
+    const pressedAgainstFace = distToCenter <= 1.05 && movement.wishLen >= 0.45 && wishAlign >= 0.65;
+    if (hSpeed < T.vaultMinSpeed && !pressedAgainstFace) return false;
 
     vaultStyle = pickNextVaultStyle(info.styleHint);
     const spec = TRICKS[vaultStyle];
@@ -252,19 +255,35 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
     const waitToEdge = clamp(distToCenter / Math.max(8.5, hSpeed), 0.10, 0.22);
     vaultClipTime = Math.max(spec.from, spec.at - waitToEdge * vaultClipRate);
 
-    // Check landing elevation on the far side of the parapet/ledge.
-    const farDist = typeof info.depth === 'number' ? info.depth + 0.9 : 1.9;
-    const farX = hero.pos.x + vaultDir.x * farDist;
-    const farZ = typeof info.overZ === 'number' ? info.overZ : hero.pos.z + vaultDir.z * farDist;
-    const farSample = world.sampleGround
-      ? world.sampleGround(farX, vaultEdgeY + 0.6, farZ)
-      : { y: vaultStartY, surface: 'stone' };
-    vaultFarY = farSample.surface !== 'void' ? farSample.y : vaultStartY;
-
     vaultExitSpeed = Math.min(
       T.sprintSpeed + 4.0,
       Math.max(T.runSpeed, hSpeed) + T.vaultExitBoost,
     );
+
+    // Sample actual landing elevation at both near-over distance and projected full vault exit
+    // starting from high above (`edgeY + 4.0`) so uphill sloped ramps (e.g. Sanctuary V Spire Ascent)
+    // are detected cleanly instead of tunneling beneath the rising ramp!
+    const estDur = Math.max(0.18, (spec.to - vaultClipTime) / vaultClipRate);
+    const estTravel = vaultExitSpeed * estDur;
+    const farDist = typeof info.depth === 'number' ? info.depth + 0.9 : 1.9;
+    const probeTopY = vaultEdgeY + 4.0;
+
+    let bestFarY = vaultStartY;
+    if (world.sampleGround) {
+      const farX = hero.pos.x + vaultDir.x * farDist;
+      const farZ = typeof info.overZ === 'number' ? info.overZ : hero.pos.z + vaultDir.z * farDist;
+      const nearSample = world.sampleGround(farX, probeTopY, farZ);
+      if (nearSample && nearSample.surface !== 'void') {
+        bestFarY = nearSample.y;
+      }
+      const endX = hero.pos.x + vaultDir.x * estTravel;
+      const endZ = hero.pos.z + vaultDir.z * estTravel;
+      const endSample = world.sampleGround(endX, probeTopY, endZ);
+      if (endSample && endSample.surface !== 'void') {
+        bestFarY = Math.max(bestFarY, endSample.y);
+      }
+    }
+    vaultFarY = Math.max(vaultStartY, bestFarY);
 
     hero.grounded = false;
     hero.state = 'vault';
@@ -293,11 +312,22 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
     hero.pos.x += hero.vel.x * dt;
     hero.pos.z += hero.vel.z * dt;
 
-    // Vertical arc carries Kavi cleanly UP AND OVER vaultEdgeY (legs/torso strictly above stone!).
-    // At spec.at (palm touch), root sits slightly below edgeY + 0.18 so hand rests flush on edgeY
+    // Track live floor beneath current vault position (from high above so rising uphill ramps
+    // always keep vaultFarY and hero.pos.y cleanly above the ramp surface).
+    const liveFloor = world?.sampleGround?.(
+      hero.pos.x,
+      Math.max(vaultEdgeY, hero.pos.y) + 4.0,
+      hero.pos.z,
+    );
+    if (liveFloor && liveFloor.surface !== 'void' && liveFloor.y > vaultFarY) {
+      vaultFarY = liveFloor.y;
+    }
+
+    // Vertical arc carries Kavi cleanly UP AND OVER vaultEdgeY (and any rising uphill ramp!).
+    // At spec.at (palm touch), root sits slightly below edgeY so hand rests flush on edgeY
     // while feet clear cleanly above the parapet (minFootY in hand/kong/legs is +0.58m above root).
     const palmRootY = vaultEdgeY - (vaultStyle === 'legs' ? 0.36 : vaultStyle === 'kong' ? 0.18 : 0.22);
-    const overRootY = vaultEdgeY + 0.22;
+    const overRootY = Math.max(vaultEdgeY + 0.22, vaultFarY + 0.35);
     const ontoTerrace = vaultFarY >= vaultEdgeY - 0.35;
 
     if (progress <= apexProgress) {
@@ -314,6 +344,16 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
       const targetExitY = ontoTerrace ? vaultFarY : Math.max(vaultStartY + 0.35, vaultEdgeY - 0.45);
       hero.pos.y = overRootY + (targetExitY - overRootY) * outT;
       hero.vel.y = ontoTerrace ? 0 : -1.5;
+    }
+
+    // Never allow Kavi to dip below a rising uphill ramp floor during vault descent/exit.
+    if (liveFloor && liveFloor.surface !== 'void' && liveFloor.y >= vaultStartY - 0.1) {
+      if (hero.pos.y < liveFloor.y) {
+        hero.pos.y = liveFloor.y;
+        if (hero.vel.y < 0) hero.vel.y = 0;
+      }
+      hero.groundY = liveFloor.y;
+      hero.groundSurface = liveFloor.surface;
     }
 
     // Palm-to-edge vertical grab offset: eased in over 0.20s, eased out over 0.33s.
@@ -346,12 +386,29 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
 
     if (vaultClipTime >= spec.to) {
       vaultActive = false;
-      vaultCooldown = 0.22;
+      vaultCooldown = 0.06;
       hero.visualOffsetY = 0;
+
+      // Clamp cleanly onto the actual landing floor so uphill vaults always exit ON TOP of ramps!
+      const endFloor = world?.sampleGround?.(
+        hero.pos.x,
+        Math.max(vaultEdgeY, hero.pos.y) + 4.0,
+        hero.pos.z,
+      );
+      let landedSolid = ontoTerrace;
+      if (endFloor && endFloor.surface !== 'void' && endFloor.y >= vaultStartY - 0.35) {
+        if (hero.pos.y <= endFloor.y + 0.12) {
+          hero.pos.y = endFloor.y;
+          landedSolid = true;
+        }
+        hero.groundY = endFloor.y;
+        hero.groundSurface = endFloor.surface;
+      }
+
       hero.vel.x = vaultDir.x * vaultExitSpeed;
       hero.vel.z = vaultDir.z * vaultExitSpeed;
-      hero.vel.y = ontoTerrace ? 0 : Math.max(0.8, hero.vel.y);
-      hero.grounded = ontoTerrace;
+      hero.vel.y = landedSolid ? 0 : Math.max(0.8, hero.vel.y);
+      hero.grounded = landedSolid;
       flyingKickTimer = T.flyingKickWindow; // Full 0.45s Flying Kick window upon vault exit!
       movement.airPeakY = hero.pos.y;
     }
@@ -513,8 +570,16 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
     // Keep torso cleanly outside sandstone wall (radius + 0.12m) so shoulder never clips!
     world?.collideHorizontal?.(hero.pos, T.radius + 0.12, T.height);
 
-    // Check ground touchdown while wall-running (after brief initial launch clearance).
+    // Check void plane / deep water / lateral out-of-bounds during wall-run first.
     const floor = world?.sampleGround?.(hero.pos.x, hero.pos.y + 0.35, hero.pos.z);
+    const voidCheck = movement.checkVoidHazard?.(floor);
+    if (voidCheck?.void) {
+      clearActiveParkour();
+      movement.triggerVoidRecovery?.(voidCheck.isWater);
+      return;
+    }
+
+    // Check ground touchdown while wall-running (after brief initial launch clearance).
     if (
       wallRunTimer > 0.12 &&
       floor &&
@@ -782,9 +847,24 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
     hero.pos.z += hero.vel.z * dt;
     world?.collideHorizontal?.(hero.pos, T.radius, T.height);
 
+    // Re-sample ground at post-step position and enforce void-plane / deep-water / lateral-OOB guards
+    // immediately so players can never glide under or around locked sanctuaries!
+    const postFloor = world?.sampleGround?.(hero.pos.x, hero.pos.y + 0.3, hero.pos.z);
+    const postGroundY = postFloor ? postFloor.y : -999;
+    const postGroundSurf = postFloor ? postFloor.surface : 'void';
+    hero.groundY = postGroundY;
+    hero.groundSurface = postGroundSurf;
+
+    const voidCheck = movement.checkVoidHazard?.(postFloor);
+    if (voidCheck?.void) {
+      clearActiveParkour();
+      movement.triggerVoidRecovery?.(voidCheck.isWater);
+      return;
+    }
+
     // Check ground landing while gliding.
-    if (groundSurf !== 'void' && hero.pos.y <= groundY + 0.06 && hero.vel.y <= 0) {
-      hero.pos.y = groundY;
+    if (postGroundSurf !== 'void' && hero.pos.y <= postGroundY + 0.06 && hero.vel.y <= 0) {
+      hero.pos.y = postGroundY;
       hero.vel.y = 0;
       hero.grounded = true;
       glideActive = false;
@@ -795,7 +875,7 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
       eye?.setFov?.(DEFAULT_FOV);
       movement.airPeakY = hero.pos.y;
       sound?.play?.('land_light');
-      if (groundSurf === 'water') {
+      if (postGroundSurf === 'water') {
         water?.addRipple?.(hero.pos.x, hero.pos.z, 0.75);
       }
       return;
@@ -942,6 +1022,9 @@ export function makeParkour(hero, movement, world, input, eye, sound = null, opt
         return true;
       }
       return false;
+    },
+    onVoidRecovery() {
+      clearActiveParkour();
     },
   });
 

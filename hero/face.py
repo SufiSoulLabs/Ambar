@@ -1,53 +1,85 @@
-"""Kavi's drawn face texture (1024x1024 WebP) in exact millimeter UV coordinates.
+"""Kavi Option C (Monsoon Ascetic) face texture (1024x1024 WebP) in millimeter UV coordinates.
 
-Polish Wave 2 (#47):
-  - Feathered SVG gradients for cheekbone contour & jaw shade (ZERO sharp rectangular cheek-strap
-    stripes under Three.js stepped gouache lighting in the 55mm Fifth Bell close-up!).
-  - Clean subtle adult jaw warmth, fuller focused level brows, warm confident eyes, composed mouth.
+Calibrated to exact 3D landmarks of kavi_body.npz:
+  - viewBox = "-82 -180 164 180"
+  - Eye center E = -98.1 mm (x = +/- 18.9 mm)
+  - Nose tip   N = -72.4 mm (nostril base -66.5 mm)
+  - Mouth slit M = -52.0 mm (chin bottom ~ -20 mm)
+Weathered ~26-year-old Rajasthani fighter: intense calm dark eyes, strong rugged brows,
+defined nose shadow, resolute mouth, subtle feathered light jaw/chin stubble.
 """
 from __future__ import annotations
 
 import io
+import math
 import sys
 from pathlib import Path
 
 W, H = 164.0, 180.0
-E = -98.0
-N = -69.5
-M = -46.8
+E = -98.1
+N = -72.4
+M = -52.0
 
-SKIN = "#b3724a"
-SHADE = "#985a3a"
-WARM_SHADE = "#8c4f33"
-DEEP = "#613222"
-HIGH = "#cb8e63"
-GLOW = "#e1b488"
-BROW = "#18131a"
-INK = "#110e16"
-LIP_TOP = "#804434"
-LIP_LOW = "#995743"
-LIP_HI = "#bc7a62"
+SKIN = "#b16f48"
+SHADE = "#935435"
+WARM_SHADE = "#82462b"
+DEEP = "#592d1e"
+HIGH = "#ca8c61"
+GLOW = "#e0b388"
+BROW = "#171218"
+INK = "#110d14"
+LIP_TOP = "#7a3f30"
+LIP_LOW = "#93523e"
+LIP_HI = "#b5745b"
+STUBBLE = "#4b2b1f"
+
+
+def _stubble_dots() -> str:
+    """Subtle fine deterministic trimmed stubble stipple across jaw/chin/upper-lip (natural up close!)."""
+    dots: list[str] = []
+    # Deterministic golden-ratio scatter inside jaw/chin horseshoe + moustache band
+    n = 420
+    phi = 0.61803398875
+    for i in range(n):
+        u = ((i + 0.5) / n)
+        v = (i * phi) % 1.0
+        # Jaw/chin region: x in [-40, 40], y in [M-8, M+33]
+        x = (u * 2.0 - 1.0) * 41.0
+        y = (M - 8.5) + v * 41.5
+        # Keep inside natural trimmed beard/stubble zone (exclude cheeks & inner lips)
+        jaw_dist = ((x / 38.0) ** 2) + (((y - (M + 10.0)) / 24.0) ** 2)
+        in_mouth = (abs(x) < 16.5) and (M - 4.2 < y < M + 6.8)
+        above_jaw = y < M - 1.5 and abs(x) < 28.0
+        in_stache = (abs(x) < 15.5) and (M - 8.2 < y < M - 3.6)
+        if in_mouth:
+            continue
+        if (jaw_dist <= 1.0 and not above_jaw) or in_stache:
+            # Fade gently near upper edge
+            edge_fade = max(0.15, min(0.50, (1.0 - jaw_dist) * 0.75)) if not in_stache else 0.32
+            r = 0.45 + 0.35 * ((i * 17) % 10) / 10.0
+            dots.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{STUBBLE}" opacity="{edge_fade:.2f}"/>')
+    return "".join(dots)
 
 
 def svg() -> str:
     defs = f"""<defs>
       <linearGradient id="sideL" x1="0" y1="0" x2="1" y2="0">
         <stop offset="0%" stop-color="{SHADE}" stop-opacity="0"/>
-        <stop offset="55%" stop-color="{SHADE}" stop-opacity="0.34"/>
-        <stop offset="100%" stop-color="{WARM_SHADE}" stop-opacity="0.52"/>
+        <stop offset="52%" stop-color="{SHADE}" stop-opacity="0.38"/>
+        <stop offset="100%" stop-color="{WARM_SHADE}" stop-opacity="0.58"/>
       </linearGradient>
       <radialGradient id="cheekHi" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="{HIGH}" stop-opacity="0.40"/>
+        <stop offset="0%" stop-color="{HIGH}" stop-opacity="0.44"/>
         <stop offset="100%" stop-color="{HIGH}" stop-opacity="0"/>
       </radialGradient>
       <radialGradient id="cheekShade" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="{WARM_SHADE}" stop-opacity="0.24"/>
+        <stop offset="0%" stop-color="{WARM_SHADE}" stop-opacity="0.28"/>
         <stop offset="100%" stop-color="{WARM_SHADE}" stop-opacity="0"/>
       </radialGradient>
-      <radialGradient id="jawTone" cx="50%" cy="60%" r="55%">
-        <stop offset="0%" stop-color="{WARM_SHADE}" stop-opacity="0.18"/>
-        <stop offset="70%" stop-color="{WARM_SHADE}" stop-opacity="0.10"/>
-        <stop offset="100%" stop-color="{WARM_SHADE}" stop-opacity="0"/>
+      <radialGradient id="jawStubble" cx="50%" cy="58%" r="54%">
+        <stop offset="0%" stop-color="{STUBBLE}" stop-opacity="0.24"/>
+        <stop offset="68%" stop-color="{STUBBLE}" stop-opacity="0.16"/>
+        <stop offset="100%" stop-color="{STUBBLE}" stop-opacity="0"/>
       </radialGradient>
     </defs>"""
 
@@ -64,68 +96,68 @@ def svg() -> str:
 
     for s in (-1, 1):
         o.append(f'<g transform="scale({s} 1)">')
-        # Soft feathered temple-to-jaw side plane (zero hard polygonal edges!)
-        o.append(f'<rect x="34" y="{E - 72}" width="54" height="176" fill="url(#sideL)"/>')
-        # Gentle feathered under-cheek contour & cheekbone highlight
-        o.append(f'<ellipse cx="42" cy="{E + 29}" rx="15" ry="9.5" fill="url(#cheekShade)"/>')
-        o.append(f'<ellipse cx="34" cy="{E + 13}" rx="13" ry="5.5" fill="url(#cheekHi)"/>')
+        o.append(f'<rect x="32" y="{E - 72}" width="56" height="176" fill="url(#sideL)"/>')
+        o.append(f'<ellipse cx="38" cy="{E + 27}" rx="14" ry="8.5" fill="url(#cheekShade)"/>')
+        o.append(f'<ellipse cx="31" cy="{E + 13}" rx="12" ry="4.8" fill="url(#cheekHi)"/>')
 
-        # Clean upper eyelid crease + gentle lower-lid contour
+        # Intense, calm dark eyes: crisp upper lid crease + defined lower-eye contour
         path(
-            f"M10.2 {E - 9.4}Q21.2 {E - 15.2} 34.8 {E - 8.0}L33.8 {E - 6.8}Q21.2 {E - 13.2} 11.0 {E - 8.2}Z",
+            f"M8.4 {E - 8.6}Q19.0 {E - 14.2} 31.8 {E - 7.4}L30.8 {E - 6.2}Q19.0 {E - 12.2} 9.2 {E - 7.4}Z",
             DEEP,
-            'opacity=".84"',
+            'opacity=".88"',
         )
-        stroke(f"M13.8 {E + 6.4}Q22.0 {E + 7.9} 31.6 {E + 5.6}", SHADE, 1.0, 'opacity=".42"')
+        stroke(f"M11.0 {E + 6.0}Q19.2 {E + 7.6} 28.6 {E + 5.2}", DEEP, 1.05, 'opacity=".46"')
 
-        # Fuller, naturally tapered focused level brows (strong character, never flat rectangles)
+        # Strong rugged adult Rajasthani brows (focused, confident, thick medial head)
         path(
-            f"M7.8 {E - 15.2}L9.0 {E - 21.8}Q21.0 {E - 24.4} 32.5 {E - 22.0}"
-            f"L40.5 {E - 16.4}Q32.2 {E - 18.0} 21.8 {E - 17.6}Q13.2 {E - 17.0} 7.8 {E - 15.2}Z",
+            f"M5.8 {E - 14.2}L7.0 {E - 21.6}Q19.0 {E - 23.8} 30.8 {E - 21.8}"
+            f"L38.6 {E - 16.0}Q30.2 {E - 17.4} 19.6 {E - 16.8}Q11.2 {E - 16.2} 5.8 {E - 14.2}Z",
             BROW,
         )
-        # Clean nostril wing contour
-        stroke(f"M8.4 {N + 5.6}Q6.5 {N + 7.5} 3.1 {N + 6.8}", DEEP, 1.15, 'opacity=".84"')
+        # Nostril wing shadow
+        stroke(f"M8.2 {N + 5.8}Q6.2 {N + 7.6} 3.0 {N + 6.9}", DEEP, 1.2, 'opacity=".88"')
         o.append("</g>")
 
-    # Straight adult nose bridge light plane & gentle underside shadow
+    # Subtle focused glabella vertical crease between strong brows
+    stroke(f"M-2.2 {E - 16.8}L-1.8 {E - 12.5}", WARM_SHADE, 1.0, 'opacity=".45"')
+    stroke(f"M2.2 {E - 16.8}L1.8 {E - 12.5}", WARM_SHADE, 1.0, 'opacity=".45"')
+
+    # Defined straight nose bridge + subtle directional shadow plane + warm tip highlight
     path(
-        f"M-2.1 {E - 7}L2.1 {E - 7}L1.7 {N - 5}L3.3 {N + 1.4}Q0 {N + 4.6} -3.3 {N + 1.4}L-1.7 {N - 5}Z",
+        f"M2.0 {E - 8}L6.0 {E - 8}Q3.8 {E + 8} 4.6 {N - 2}L7.8 {N + 5.2}Q4.4 {N + 8.2} 0 {N + 7.0}L2.2 {N + 1}Z",
+        WARM_SHADE,
+        'opacity=".46"',
+    )
+    path(
+        f"M-2.2 {E - 8}L1.8 {E - 8}L1.6 {N - 4}L2.8 {N + 1.5}Q0 {N + 4.8} -3.2 {N + 1.5}L-1.8 {N - 4}Z",
         HIGH,
-        'opacity=".52"',
+        'opacity=".56"',
     )
-    o.append(f'<ellipse cx="0.6" cy="{N + 0.3}" rx="2.0" ry="1.3" fill="{GLOW}" opacity=".70"/>')
-    path(
-        f"M-6.0 {N + 5.5}Q0 {N + 8.6} 6.0 {N + 5.5}Q0 {N + 7.1} -6.0 {N + 5.5}Z",
-        SHADE,
-        'opacity=".48"',
-    )
+    o.append(f'<ellipse cx="0.2" cy="{N + 0.3}" rx="2.0" ry="1.3" fill="{GLOW}" opacity=".72"/>')
+    path(f"M-6.2 {N + 5.6}Q0 {N + 8.8} 6.2 {N + 5.6}Q0 {N + 7.2} -6.2 {N + 5.6}Z", DEEP, 'opacity=".52"')
 
-    # Soft feathered adult chin/jaw tone (completely smooth — zero strap lines!)
-    o.append(f'<ellipse cx="0" cy="{M + 17}" rx="28" ry="14" fill="url(#jawTone)"/>')
-    path(f"M-7.0 {M + 10.2}Q0 {M + 12.6} 7.0 {M + 10.2}Q0 {M + 14.5} -7.0 {M + 10.2}Z", SHADE, 'opacity=".36"')
+    # Light weathered jaw/chin stubble (feathered gradient + crisp fine stipple — Option C!)
+    o.append(f'<ellipse cx="0" cy="{M + 14}" rx="36" ry="18" fill="url(#jawStubble)"/>')
+    o.append(_stubble_dots())
+    path(f"M-7.2 {M + 9.4}Q0 {M + 11.8} 7.2 {M + 9.4}Q0 {M + 13.8} -7.2 {M + 9.4}Z", WARM_SHADE, 'opacity=".45"')
 
-    # Calm, composed adult mouth
+    # Resolute, calm closed adult mouth (zero smirk, masculine firm lip line)
     path(
-        f"M-14.2 {M - 0.2}Q-6.4 {M - 4.0} -2.0 {M - 3.2}Q0 {M - 2.6} 2.0 {M - 3.2}"
-        f"Q6.4 {M - 4.0} 14.2 {M - 0.2}Q0 {M + 1.8} -14.2 {M - 0.2}Z",
+        f"M-14.0 {M - 0.1}Q-6.2 {M - 3.8} -2.0 {M - 3.0}Q0 {M - 2.4} 2.0 {M - 3.0}"
+        f"Q6.2 {M - 3.8} 14.0 {M - 0.1}Q0 {M + 1.6} -14.0 {M - 0.1}Z",
         LIP_TOP,
     )
     path(
-        f"M-12.8 {M + 0.4}Q0 {M + 2.1} 12.8 {M + 0.4}Q7.2 {M + 6.6} 0 {M + 7.0}"
-        f"Q-7.2 {M + 6.6} -12.8 {M + 0.4}Z",
+        f"M-12.4 {M + 0.5}Q0 {M + 1.9} 12.4 {M + 0.5}Q6.8 {M + 6.2} 0 {M + 6.5}"
+        f"Q-6.8 {M + 6.2} -12.4 {M + 0.5}Z",
         LIP_LOW,
     )
-    path(
-        f"M-4.8 {M + 3.4}Q0 {M + 4.4} 4.8 {M + 3.4}Q0 {M + 5.5} -4.8 {M + 3.4}Z",
-        LIP_HI,
-        'opacity=".74"',
-    )
+    path(f"M-4.6 {M + 3.2}Q0 {M + 4.1} 4.6 {M + 3.2}Q0 {M + 5.2} -4.6 {M + 3.2}Z", LIP_HI, 'opacity=".70"')
     stroke(
-        f"M-16.2 {M - 1.1}Q-11.8 {M + 0.2} -6.0 {M + 0.7}Q0 {M + 1.1} 6.0 {M + 0.7}"
-        f"Q11.8 {M + 0.2} 16.2 {M - 1.1}",
-        "#321816",
-        1.3,
+        f"M-15.6 {M + 0.3}Q-10.5 {M + 0.2} -5.5 {M + 0.5}Q0 {M + 0.8} 5.5 {M + 0.5}"
+        f"Q10.5 {M + 0.2} 15.6 {M + 0.3}",
+        "#2e1513",
+        1.35,
     )
 
     return (

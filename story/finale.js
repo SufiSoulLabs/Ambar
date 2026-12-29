@@ -33,7 +33,7 @@ export const FINALE_CUTS = {
   TOTAL: 11.5,
 };
 
-// World-voice poetic reflection line (POLISH_PLAYBOOK.md §5 — never prints "0" or stat tables).
+// World-voice poetic reflection line (Premise C — never prints "0" or false bell counts).
 export function selectEndingLine(counters = {}) {
   const strikes = Number(counters.strikes) || 0;
   const deflects = Number(counters.deflects) || 0;
@@ -41,23 +41,27 @@ export function selectEndingLine(counters = {}) {
   const vaults = Number(counters.vaults) || 0;
   const glides = Number(counters.glides) || 0;
   const hitsTaken = Number(counters.hitsTaken) || 0;
+  const bellsRung = Number(counters.bellsRung) || 0;
 
+  if (bellsRung > 0 && bellsRung < 5) {
+    return 'The great summit bell answered into morning light.';
+  }
   if (hitsTaken === 0 && strikes + deflects + envKOs > 0) {
-    return 'The storm never touched you once.';
+    return 'Not a single storm-blow reached you. Every caravan walks home by your father’s bronze.';
   }
   if (deflects >= 10 && envKOs >= 4) {
-    return `You turned ${deflects} blows back into bronze and gave ${envKOs} to stone and water.`;
+    return `You turned ${deflects} blows aside into bronze and answered ${envKOs} with stone and water — the valley roads are open.`;
   }
   if (deflects >= 8) {
-    return `You stood still and turned ${deflects} strikes back into the storm.`;
+    return `You held still and turned ${deflects} strikes aside. The bells remembered their true voice.`;
   }
   if (envKOs >= 4) {
-    return `The stepwells fought beside you — ${envKOs} foes answered by wood, stone, and water.`;
+    return `Wood, stone, and water answered ${envKOs} foes. The caravans step out of the dark into morning.`;
   }
   if (vaults + glides >= 12) {
-    return 'Your feet barely lingered on wet stone across all five sanctuaries.';
+    return 'Your footsteps crossed five flooded sanctuaries without hesitation — every lantern along the steps burns bright.';
   }
-  return 'Five bells answered. The monsoon gave way to morning.';
+  return 'Five bells answered. Lanterns burn along every stepwell, and the caravans walk home in morning light.';
 }
 
 function smoothstep(a, b, x) {
@@ -290,7 +294,8 @@ export function makeFinale({
     arrivalElapsed += dt;
 
     if (arrivalElapsed >= ARRIVAL_CUTS.SKIP_AT && arrivalElapsed < ARRIVAL_CUTS.GLIDE_BACK) {
-      ui.setSkipHint(true);
+      const skipKey = input.label?.('skip') || 'Space';
+      ui.setSkipHint(true, `${skipKey} — Skip`);
     }
 
     // 0.00 -> 1.40 s: Silent low wide shot of Storm-Warden standing utterly still before Great Bell.

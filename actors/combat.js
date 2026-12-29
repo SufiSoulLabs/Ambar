@@ -693,7 +693,18 @@ export function makeCombat({
       throws: 0,
       envKOs: 0,
       hitsTaken: 0,
+      blockedStrikes: 0,
     },
+  };
+
+  // Pre-allocated tutorial signal payload for main.js Area 4 contextual hints (zero per-frame alloc!).
+  const tutorialSignals = {
+    blockedStrikeCount: 0,
+    deflectCount: 0,
+    throwCount: 0,
+    strikeCount: 0,
+    enemyTelegraphing: false,
+    canThrow: false,
   };
 
   function getActiveDeflectWindows() {
@@ -809,6 +820,46 @@ export function makeCombat({
     return out.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
   }
 
+  const wallRayOrigin = new THREE.Vector3();
+  const wallRayDir = new THREE.Vector3();
+  const safeTargetPos = new THREE.Vector3();
+
+  // Returns true if a tall solid wall or locked bronze bell gate blocks horizontal line-of-sight at chest height.
+  function isBlockedByWall(fromPos, toPos, margin = 0.25) {
+    if (!world || typeof world.raycast !== 'function') return false;
+    const dx = toPos.x - fromPos.x;
+    const dz = toPos.z - fromPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 0.15) return false;
+    wallRayOrigin.set(fromPos.x, Math.max(fromPos.y, toPos.y) + 1.15, fromPos.z);
+    wallRayDir.set(dx / dist, 0, dz / dist);
+    const hitDist = world.raycast(wallRayOrigin, wallRayDir, dist);
+    return Number.isFinite(hitDist) && hitDist < dist - margin;
+  }
+
+  // Moves desiredPos cleanly from a known-legal anchor (fromPos) without ever jumping past a thin gate centerline
+  // or dipping below floor elevation into a supporting terrace slab!
+  function clampStepNoWallClip(fromPos, desiredPos, radius = 0.42) {
+    if (desiredPos.y < fromPos.y) desiredPos.y = fromPos.y;
+    const dx = desiredPos.x - fromPos.x;
+    const dz = desiredPos.z - fromPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.001 && world && typeof world.raycast === 'function') {
+      wallRayOrigin.set(fromPos.x, fromPos.y + 1.15, fromPos.z);
+      wallRayDir.set(dx / dist, 0, dz / dist);
+      const hitDist = world.raycast(wallRayOrigin, wallRayDir, dist + radius);
+      if (Number.isFinite(hitDist) && hitDist < dist + radius) {
+        const allow = Math.max(0, hitDist - radius - 0.02);
+        desiredPos.x = fromPos.x + wallRayDir.x * allow;
+        desiredPos.z = fromPos.z + wallRayDir.z * allow;
+      }
+    }
+    if (world && typeof world.collideHorizontal === 'function') {
+      world.collideHorizontal(desiredPos, radius, 1.8);
+    }
+    return desiredPos;
+  }
+
   function findBestTarget(maxRange, { preferStaggered = false, requireThrowable = false } = {}) {
     const hPos = getHeroPos();
     getForwardAimDir(heroForward);
@@ -828,9 +879,14 @@ export function makeCombat({
         const isStaggered = t.state === 'stagger' || t.state === 'kneel_open';
         const isCounterEligible =
           !t.isBoss && state.counterWindow > 0 && (!state.counterTarget || state.counterTarget === t);
-        // Sleeping Dogs martial grapple also catches reeling light skirmishers right after a clean hit!
+        // Sleeping Dogs martial grapple also catches reeling light skirmishers right after a clean hit
+        // (NEVER bypasses Sanctuary I deflectOnly / guarded deflectToOpen enemies before a deflect!).
         const isReelingSkirmisher =
-          !t.isBoss && t.kind !== 'bronze_warden' && t.state === 'reel';
+          !t.isBoss &&
+          !t.deflectOnly &&
+          !(t.deflectToOpen && t.ironGuardUp) &&
+          t.kind !== 'bronze_warden' &&
+          t.state === 'reel';
         if (!isStaggered && !isCounterEligible && !isReelingSkirmisher) continue;
       }
 
@@ -838,6 +894,7 @@ export function makeCombat({
       const dy = Math.abs(toTarget.y);
       const flatDist = Math.hypot(toTarget.x, toTarget.z);
       if (flatDist > maxRange || dy > 3.2) continue;
+      if (isBlockedByWall(hPos, t.pos, 0.28)) continue;
 
       const dot = flatDist > 0.05
         ? (toTarget.x * heroForward.x + toTarget.z * heroForward.z) / flatDist
@@ -975,6 +1032,7 @@ export function makeCombat({
     toTarget.subVectors(victim.pos, hPos);
     const flatDist = Math.hypot(toTarget.x, toTarget.z);
     if (flatDist > 2.85 || Math.abs(toTarget.y) > 2.6) return;
+    if (isBlockedByWall(hPos, victim.pos, 0.25)) return;
 
     if (flatDist > 0.05) {
       lungeDir.set(toTarget.x / flatDist, 0, toTarget.z / flatDist);
@@ -993,13 +1051,11 @@ export function makeCombat({
       }
     }
 
-    // 2. Magnetic contact snap: pull hero cleanly to gap = 1.25m & call hero.snapToContact BEFORE hitstop!
+    // 2. Magnetic contact snap: pull hero cleanly to gap = 1.25m without EVER crossing a wall or locked gate!
     const adjust = flatDist - F.CONTACT_GAP;
     if (Math.abs(adjust) < 1.8) {
       contactPos.copy(hPos).addScaledVector(lungeDir, adjust);
-      if (world && typeof world.collideHorizontal === 'function') {
-        world.collideHorizontal(contactPos, 0.34, 1.8);
-      }
+      clampStepNoWallClip(hPos, contactPos, 0.40);
       hPos.x = contactPos.x;
       hPos.z = contactPos.z;
       if (hero && typeof hero.snapToContact === 'function') {
@@ -1013,11 +1069,16 @@ export function makeCombat({
     const isFlyingKick = strike.kind === 'flying_kick';
     const isCounter = strike.kind === 'counter';
     const isExecution = victim.state === 'stagger' || victim.state === 'kneel_open';
+    // Sanctuary I deflect-lesson enemies take a lethal 2.5x Deflect Counter (~76 HP when staggered)!
+    const isDeflectLessonTarget = Boolean(victim.deflectOnly || victim.deflectToOpen);
+    const strikeHpDmg = isCounter && isDeflectLessonTarget
+      ? (isExecution ? 38 : Math.round(strike.spec.hp * 2.5))
+      : strike.spec.hp;
 
     let hitRes;
     if (victim.isBoss && warden) {
       hitRes = warden.applyHit({
-        hpDamage: strike.spec.hp,
+        hpDamage: strikeHpDmg,
         postureDamage: strike.spec.posture,
         reactionClip,
         knockbackDir: lungeDir,
@@ -1032,7 +1093,7 @@ export function makeCombat({
       });
     } else if (enemies) {
       hitRes = enemies.applyHit(victim, {
-        hpDamage: strike.spec.hp,
+        hpDamage: strikeHpDmg,
         postureDamage: strike.spec.posture,
         reactionClip,
         knockbackDir: lungeDir,
@@ -1055,11 +1116,15 @@ export function makeCombat({
     );
 
     if (hitRes.blocked) {
-      // Bronze-Warden iron guard or Storm-Warden neutral forearm block!
-      loop?.freeze?.(0.055);
-      eye?.shake?.(0.2);
-      vfx.spawnDeflectRing(contactPos, lungeDir, 0.48, 0.14);
-      vfx.spawnBurst(contactPos, 7, 7.5, 0xf2b738, 0.16, null);
+      // Iron forearm guard bounce: track blockedStrikeCount for Area 4 coach & spark dull metal recoil!
+      state.counters.blockedStrikes++;
+      if (victim.isBoss) {
+        sound?.play?.('strike_clink', { gain: 0.85 });
+      }
+      loop?.freeze?.(0.045);
+      eye?.shake?.(0.16);
+      vfx.spawnDeflectRing(contactPos, lungeDir, 0.36, 0.11);
+      vfx.spawnBurst(contactPos, 5, 6.0, 0xd8c8a8, 0.14, null);
       return;
     }
 
@@ -1174,9 +1239,13 @@ export function makeCombat({
       state.deflectSpamLockout = 0;
       state.deflectWindowCurrent = wins[0];
 
+      // Sanctuary I Deflect-Lesson enemies grant the strongest reward, picture & sound in AMBAR:
+      // instant 100% posture break, +15 HP heal, 0.14s woodblock snap, 0.11s hitstop, -3.5deg FOV!
+      const isDeflectLesson = Boolean(attacker?.deflectOnly || attacker?.deflectToOpen);
+
       // Perfect deflect: 0 HP damage, NEVER breaks Kavi's posture (even at 99/100),
-      // and restores +4 HP of composed breath so mid-flurry deflects sustain momentum!
-      state.hp = Math.min(state.maxHp, state.hp + 4);
+      // and restores composed breath (+15 HP on Sanctuary I lesson, +4 HP elsewhere)!
+      state.hp = Math.min(state.maxHp, state.hp + (isDeflectLesson ? 15 : 4));
       state.posture = Math.min(state.maxPosture - 1, state.posture + 10);
       state.postureHitAgo = 0;
 
@@ -1189,13 +1258,15 @@ export function makeCombat({
       if (hero && typeof hero.snapToContact === 'function') hero.snapToContact(hPos);
       setHeroClip('blockG', { rate: 1.0, fade: 0.02 });
 
-      // Compute attacker posture damage (55-75 normal/boss, +100 instant break on Gale-Leaper dive!).
-      let attackerPosture = attackSpec.deflectPosture
-        || (attackSpec.aerial
-          ? F.DEFLECT.enemyPostureAntiAir
-          : attackSpec.heavy
-            ? F.DEFLECT.enemyPostureHeavy
-            : F.DEFLECT.enemyPostureLight);
+      // Compute attacker posture damage (+100% instant break on Sanctuary I lesson & Gale-Leaper dive!).
+      let attackerPosture = isDeflectLesson
+        ? Math.max(100, attacker.maxPosture || 100)
+        : (attackSpec.deflectPosture
+          || (attackSpec.aerial
+            ? F.DEFLECT.enemyPostureAntiAir
+            : attackSpec.heavy
+              ? F.DEFLECT.enemyPostureHeavy
+              : F.DEFLECT.enemyPostureLight));
 
       if (attacker.isBoss && warden) {
         if (attackSpec.isWindDash) {
@@ -1220,8 +1291,8 @@ export function makeCombat({
         });
       }
 
-      // Open 0.60s Counter Strike or Throw window!
-      state.counterWindow = F.DEFLECT.counterWindowSec;
+      // Open Counter Strike or Throw window (generous 1.2s on Sanctuary I deflect lesson, 0.6s otherwise)!
+      state.counterWindow = isDeflectLesson ? 1.2 : F.DEFLECT.counterWindowSec;
       state.counterTarget = attacker;
 
       // Audio + Kurosawa Woodblock Snap + Hitstop + Tight Molten-Gold Forearm Clash Ring!
@@ -1231,15 +1302,15 @@ export function makeCombat({
         hPos.z + (attacker.pos.z - hPos.z) * 0.5,
       );
       const bellIdx = computeSanctuaryBellIdx();
-      sound?.play?.('deflect_clang', { bell: bellIdx, gain: 1.0 });
-      sound?.duck?.(0.32, 0.14, 0.35);
-      loop?.freeze?.(F.DEFLECT.hitstop);
-      triggerWoodblockSnap(F.DEFLECT.snapSec, contactPos);
-      eye?.shake?.(0.38);
-      eye?.pulseFov?.(-2.5, 0.08, 0.16);
+      sound?.play?.('deflect_clang', { bell: bellIdx, gain: 1.0, force: true });
+      sound?.duck?.(0.35, 0.16, 0.38);
+      loop?.freeze?.(isDeflectLesson ? 0.11 : F.DEFLECT.hitstop);
+      triggerWoodblockSnap(isDeflectLesson ? 0.14 : F.DEFLECT.snapSec, contactPos);
+      eye?.shake?.(isDeflectLesson ? 0.46 : 0.38);
+      eye?.pulseFov?.(isDeflectLesson ? -3.5 : -2.5, isDeflectLesson ? 0.10 : 0.08, isDeflectLesson ? 0.22 : 0.16);
 
-      vfx.spawnDeflectRing(contactPos, toTarget, 0.72, 0.18);
-      vfx.spawnBurst(contactPos, 14, 11.5, 0xfff5d1, 0.22, null);
+      vfx.spawnDeflectRing(contactPos, toTarget, isDeflectLesson ? 0.88 : 0.72, isDeflectLesson ? 0.22 : 0.18);
+      vfx.spawnBurst(contactPos, isDeflectLesson ? 20 : 14, isDeflectLesson ? 13.0 : 11.5, 0xfff5d1, 0.24, null);
       return 'deflected';
     }
 
@@ -1464,7 +1535,12 @@ export function makeCombat({
       hPos.y,
       hPos.z + swingForward.z * 1.25,
     );
+    clampStepNoWallClip(hPos, ts.victim.pos, 0.42);
     ts.victim.visual?.lockToHeroHand?.(handPos, swingForward, k, ts.victim.pos);
+    clampStepNoWallClip(hPos, ts.victim.pos, 0.42);
+    if (ts.victim.visual?.root) {
+      ts.victim.visual.root.position.copy(ts.victim.pos);
+    }
     ts.victim.prevPos.copy(ts.victim.pos);
     ts.victim.mid.set(ts.victim.pos.x, ts.victim.pos.y + 1.0, ts.victim.pos.z);
 
@@ -1835,15 +1911,14 @@ export function makeCombat({
           state.queuedNextStrike = true;
         }
 
-        // Magnetic close-in lunge toward target up to HIT_AT.
+        // Magnetic close-in lunge toward target up to HIT_AT (never crosses locked gates or walls!).
         if (!s.contactDone && s.lungeRemaining > 0) {
           const stepDist = Math.min(s.lungeRemaining, (s.spec.lunge / Math.max(0.08, s.spec.hitAt)) * dt);
           const hPos = getHeroPos();
-          hPos.x += s.lungeDir.x * stepDist;
-          hPos.z += s.lungeDir.z * stepDist;
-          if (world && typeof world.collideHorizontal === 'function') {
-            world.collideHorizontal(hPos, 0.34, 1.8);
-          }
+          safeTargetPos.set(hPos.x + s.lungeDir.x * stepDist, hPos.y, hPos.z + s.lungeDir.z * stepDist);
+          clampStepNoWallClip(hPos, safeTargetPos, 0.38);
+          hPos.x = safeTargetPos.x;
+          hPos.z = safeTargetPos.z;
           s.lungeRemaining -= stepDist;
         }
 
@@ -1953,6 +2028,10 @@ export function makeCombat({
         );
       }
       ts.victim.visual?.lockToHeroHand?.(handPos, swingForward, k, ts.victim.pos);
+      clampStepNoWallClip(hPos, ts.victim.pos, 0.42);
+      if (ts.victim.visual?.root) {
+        ts.victim.visual.root.position.copy(ts.victim.pos);
+      }
     }
   }
 
@@ -1987,6 +2066,7 @@ export function makeCombat({
     state.counters.throws = 0;
     state.counters.envKOs = 0;
     state.counters.hitsTaken = 0;
+    state.counters.blockedStrikes = 0;
     if (eye) {
       eye.far = baseCameraFar;
       eye.setDuel?.(null, null, 0);
@@ -2038,7 +2118,27 @@ export function makeCombat({
     },
 
     getContextualPrompt() {
-      return api.canThrow() ? 'E — Throw' : null;
+      if (!api.canThrow()) return null;
+      const act = input?.label?.('action') || 'E';
+      return `${act} — Throw`;
+    },
+
+    getTutorialSignals() {
+      let enemyTelegraphing = false;
+      gatherAllAliveTargets(aliveList);
+      for (let i = 0; i < aliveList.length; i++) {
+        if ((aliveList[i].telegraphHeat || 0) >= 0.15) {
+          enemyTelegraphing = true;
+          break;
+        }
+      }
+      tutorialSignals.blockedStrikeCount = state.counters.blockedStrikes;
+      tutorialSignals.deflectCount = state.counters.deflects;
+      tutorialSignals.throwCount = state.counters.throws;
+      tutorialSignals.strikeCount = state.counters.strikes;
+      tutorialSignals.enemyTelegraphing = enemyTelegraphing;
+      tutorialSignals.canThrow = api.canThrow();
+      return tutorialSignals;
     },
 
     getDuelHeat() {

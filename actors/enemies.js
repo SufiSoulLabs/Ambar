@@ -190,7 +190,7 @@ export const ENEMY_SPECS = {
   },
 };
 
-// Exact Sanctuary I-IV encounter schedule (DESIGN_BIBLE.md Sections 2 & 5).
+// Exact Sanctuary I-IV encounter schedule (Sanctuary I = Area 2 Deflect Mastery Lesson; II-IV preserved).
 export const SANCTUARY_ENCOUNTERS = {
   'sanctuary-1': {
     index: 0,
@@ -198,8 +198,20 @@ export const SANCTUARY_ENCOUNTERS = {
     radius: 10.5,
     maxActive: 1,
     wave2Delay: 1.5,
-    wave1: ['ash_runner', 'ash_runner'],
-    wave2: ['ash_runner', 'ash_runner'],
+    wave1: [
+      {
+        kind: 'bronze_warden',
+        deflectOnly: true,
+        telegraphSec: 1.28,
+        maxHp: 115,
+        restMin: 0.72,
+        restMax: 1.02,
+      },
+    ],
+    wave2: [
+      { kind: 'ash_runner', deflectToOpen: true, telegraphSec: 1.08, restMin: 0.75, restMax: 1.10 },
+      { kind: 'ash_runner', deflectToOpen: true, telegraphSec: 1.12, restMin: 0.80, restMax: 1.15 },
+    ],
     perches: [],
   },
   'sanctuary-2': {
@@ -1262,6 +1274,7 @@ export function createFighterVisual(scene, look, opts = {}) {
   let glbBones = null;
   let glbBodyMeshes = [];
   let glbOutlineMesh = null;
+  let glbMaskMesh = null;
 
   // Procedural animation state.
   let procClip = isBoss ? 'warden_idle' : 'idle';
@@ -1322,8 +1335,11 @@ export function createFighterVisual(scene, look, opts = {}) {
       if (u.uFade) u.uFade.value = currentFade;
     }
     if (maskMesh) {
-      // At uBreak >= 0.98 in Phase 3, the bronze mask shatters away revealing the calm human face!
-      maskMesh.visible = currentBreak < 0.98;
+      // At uBreak >= 0.90 in Phase 3, the bronze mask shatters away revealing the calm veteran face!
+      maskMesh.visible = isBoss && currentBreak < 0.90;
+    }
+    if (glbMaskMesh) {
+      glbMaskMesh.visible = isBoss && currentBreak < 0.90 && !mirrorMode;
     }
   }
 
@@ -1404,15 +1420,28 @@ export function createFighterVisual(scene, look, opts = {}) {
       isBoss,
       role: isBoss ? 'boss_face' : 'enemy_face',
     });
+    const glbMaskMat = isBoss
+      ? createActorSurfaceMaterial(look, {
+          color: 0xffffff,
+          rimColor: palette.rim,
+          breakMap: texOpts.breakMap || breakMap,
+          useVertexColor: true,
+          isBoss: true,
+          role: 'boss_mask',
+        })
+      : null;
     trackedMats.push(glbBodyMat, glbFaceMat);
+    if (glbMaskMat) trackedMats.push(glbMaskMat);
 
     glbBodyMeshes = [];
+    glbMaskMesh = null;
     for (let i = 0; i < bundle.skins.length; i++) {
       const src = bundle.skins[i];
-      const isFace = !src.geometry.attributes.color;
+      const isMask = src.name === 'warden-mask' || /mask/i.test(src.name || '');
+      const isFace = !isMask && !src.geometry.attributes.color;
       const fullGeo = src.geometry;
       let liteGeo = fullGeo;
-      if (!isFace) {
+      if (!isFace && !isMask) {
         liteGeo = new THREE.BufferGeometry();
         for (const attr in fullGeo.attributes) {
           if (attr === 'color' && !isBoss) {
@@ -1429,18 +1458,24 @@ export function createFighterVisual(scene, look, opts = {}) {
       }
 
       const skelBones = src.skeleton.bones.map((b) => clonedBones[b.name]);
-      const mesh = new THREE.SkinnedMesh(isFace ? fullGeo : liteGeo, isFace ? glbFaceMat : glbBodyMat);
+      const meshMat = isMask ? (glbMaskMat || glbBodyMat) : isFace ? glbFaceMat : glbBodyMat;
+      const mesh = new THREE.SkinnedMesh(isFace || isMask ? fullGeo : liteGeo, meshMat);
       mesh.bind(new THREE.Skeleton(skelBones, src.skeleton.boneInverses), src.bindMatrix);
       mesh.frustumCulled = false;
       mesh.castShadow = false;
       mesh.userData.fullGeo = fullGeo;
       mesh.userData.liteGeo = liteGeo;
       mesh.userData.isFace = isFace;
+      mesh.userData.isMask = isMask;
+      if (isMask) {
+        mesh.visible = isBoss && currentBreak < 0.90 && !mirrorMode;
+        glbMaskMesh = mesh;
+      }
       clone.add(mesh);
       glbBodyMeshes.push(mesh);
 
-      // Inverted-hull Moebius ink outline on body mesh for Boss (VISUAL_RULES.md).
-      if (!isFace && isBoss && !glbOutlineMesh) {
+      // Inverted-hull Moebius ink outline on body mesh for Boss (never on face or warden-mask!).
+      if (!isFace && !isMask && isBoss && !glbOutlineMesh) {
         const inkMat = look && typeof look.createActorMaterial === 'function'
           ? createActorSurfaceMaterial(look, { role: 'ink', isBoss: true })
           : new THREE.MeshBasicMaterial({ color: 0x182032, side: THREE.BackSide });
@@ -1728,7 +1763,7 @@ export function createFighterVisual(scene, look, opts = {}) {
       const useFull = Boolean(on) && !mirrorMode;
       for (let i = 0; i < glbBodyMeshes.length; i++) {
         const m = glbBodyMeshes[i];
-        if (!m.userData.isFace) {
+        if (!m.userData.isFace && !m.userData.isMask) {
           m.geometry = useFull ? m.userData.fullGeo : m.userData.liteGeo;
         }
       }
@@ -1756,6 +1791,8 @@ export function createFighterVisual(scene, look, opts = {}) {
         const m = glbBodyMeshes[i];
         if (m.userData.isFace) {
           m.visible = !mirrorMode;
+        } else if (m.userData.isMask) {
+          m.visible = isBoss && currentBreak < 0.90 && !mirrorMode;
         } else {
           m.geometry = m.userData.liteGeo;
         }
@@ -2032,7 +2069,9 @@ export function makeEnemies(scene, look, world) {
     }
   }
 
-  function configureSpawn(enemy, kind, x, y, z, sanctuaryId) {
+  function configureSpawn(enemy, kind, x, y, z, opts = {}) {
+    const sanctuaryId = typeof opts === 'string' ? opts : (opts?.sanctuary || null);
+    const cfgOpts = typeof opts === 'object' && opts ? opts : {};
     const spec = ENEMY_SPECS[kind] || ENEMY_SPECS.ash_runner;
     ensureArchetypeVisual(enemy, kind);
 
@@ -2053,13 +2092,20 @@ export function makeEnemies(scene, look, world) {
     enemy.mid.set(x, spawnY + 1.0, z);
     enemy.floorY = floorY;
 
-    enemy.hp = spec.maxHp;
-    enemy.maxHp = spec.maxHp;
+    const customMaxHp = Number.isFinite(cfgOpts.maxHp) ? cfgOpts.maxHp : spec.maxHp;
+    enemy.hp = customMaxHp;
+    enemy.maxHp = customMaxHp;
     enemy.posture = 0;
     enemy.maxPosture = spec.maxPosture;
     enemy.postureHitAgo = 10;
 
-    enemy.restTimer = 0.8 + (enemy.slotIdx % 3) * 0.45;
+    enemy.deflectOnly = Boolean(cfgOpts.deflectOnly);
+    enemy.deflectToOpen = Boolean(cfgOpts.deflectToOpen);
+    enemy.telegraphOverride = Number.isFinite(cfgOpts.telegraphSec) ? cfgOpts.telegraphSec : null;
+    enemy.restMinOverride = Number.isFinite(cfgOpts.restMin) ? cfgOpts.restMin : null;
+    enemy.restMaxOverride = Number.isFinite(cfgOpts.restMax) ? cfgOpts.restMax : null;
+
+    enemy.restTimer = enemy.deflectOnly ? 0.45 : (0.8 + (enemy.slotIdx % 3) * 0.45);
     enemy.staggerRemain = 0;
     enemy.proneRemain = 0;
     enemy.attack = null;
@@ -2070,7 +2116,7 @@ export function makeEnemies(scene, look, world) {
     enemy.wideMiss = false;
     enemy.offscreenAttackCount = 0;
 
-    enemy.ironGuardUp = Boolean(spec.hasIronGuard);
+    enemy.ironGuardUp = Boolean(spec.hasIronGuard || enemy.deflectOnly || enemy.deflectToOpen);
     enemy.guardBreakCooldown = 0;
     enemy.perchCooldown = 1.6 + (enemy.slotIdx % 2) * 1.4;
     enemy.throwFlightTimer = 0;
@@ -2092,7 +2138,9 @@ export function makeEnemies(scene, look, world) {
   function spawn(kind, x, y, z, opts = {}) {
     for (let i = 0; i < pool.length; i++) {
       if (!pool[i].active) {
-        return configureSpawn(pool[i], kind, x, y, z, opts.sanctuary || currentSanctuary);
+        const spawnOpts = typeof opts === 'object' && opts ? { ...opts } : { sanctuary: opts };
+        if (!spawnOpts.sanctuary) spawnOpts.sanctuary = currentSanctuary;
+        return configureSpawn(pool[i], kind, x, y, z, spawnOpts);
       }
     }
     return null;
@@ -2103,11 +2151,21 @@ export function makeEnemies(scene, look, world) {
     if (!cfg) return;
     const count = waveList.length;
     for (let i = 0; i < count; i++) {
-      const angle = ((i / Math.max(1, count)) - 0.5) * Math.PI * 1.15;
-      const radius = Math.min(cfg.radius * 0.62, 6.8);
-      const sx = cfg.center[0] + Math.sin(angle) * radius;
-      const sz = cfg.center[2] - Math.cos(angle) * radius * 0.7;
-      spawn(waveList[i], sx, cfg.center[1], sz, { sanctuary: sanctuaryId });
+      const entry = waveList[i];
+      const kind = typeof entry === 'string' ? entry : entry.kind;
+      const entryOpts = typeof entry === 'string'
+        ? { sanctuary: sanctuaryId }
+        : { ...entry, sanctuary: sanctuaryId };
+      if (count === 1) {
+        // Center Sanctuary I's lone guardian directly along the courtyard sightline!
+        spawn(kind, cfg.center[0], cfg.center[1], cfg.center[2] - 2.5, entryOpts);
+      } else {
+        const angle = ((i / Math.max(1, count)) - 0.5) * Math.PI * 1.15;
+        const radius = Math.min(cfg.radius * 0.62, 6.8);
+        const sx = cfg.center[0] + Math.sin(angle) * radius;
+        const sz = cfg.center[2] - Math.cos(angle) * radius * 0.7;
+        spawn(kind, sx, cfg.center[1], sz, entryOpts);
+      }
     }
   }
 
@@ -2207,6 +2265,48 @@ export function makeEnemies(scene, look, world) {
   } = {}) {
     if (!enemy || !enemy.alive) return { hit: false, blocked: false, postureBroken: false, killed: false };
 
+    // Sanctuary I Wave 1 Deflect-Only Guardian: ONLY a Deflect opens him!
+    // Raw strikes clang harmlessly off his iron forearm guard (0 HP, 0 posture, dull clink)
+    // and quickly bait his slow 1.28s crimson->gold telegraph so the player learns Deflect!
+    if (
+      enemy.deflectOnly &&
+      !isDeflect &&
+      !forceKill &&
+      enemy.state !== 'stagger' &&
+      enemy.state !== 'prone' &&
+      enemy.state !== 'thrown' &&
+      enemy.state !== 'grabbed'
+    ) {
+      enemy.visual.snap('blockG', 0.125);
+      enemy.visual.setHitFlash(0.28);
+      enemy.snapFrameFlag = true;
+      enemy.restTimer = Math.min(enemy.restTimer, 0.22);
+      sound?.play?.('strike_clink', { gain: 0.92 });
+      return { hit: false, blocked: true, deflectOnlyBlock: true, postureBroken: false, killed: false };
+    }
+
+    // Sanctuary I Wave 2 Iron-Disciplined Ash-Runners (deflectToOpen): raw frontal strikes bounce
+    // with 0 HP / 0 posture until broken by a Deflect, Vault Flying Kick, or Throw/Bowling!
+    if (
+      enemy.deflectToOpen &&
+      enemy.ironGuardUp &&
+      !isFlyingKick &&
+      !isDeflect &&
+      !ignoreGuard &&
+      !forceKill &&
+      enemy.state !== 'stagger' &&
+      enemy.state !== 'prone' &&
+      enemy.state !== 'thrown' &&
+      enemy.state !== 'grabbed'
+    ) {
+      enemy.visual.snap('blockG', 0.125);
+      enemy.visual.setHitFlash(0.25);
+      enemy.snapFrameFlag = true;
+      enemy.restTimer = Math.min(enemy.restTimer, 0.26);
+      sound?.play?.('strike_clink', { gain: 0.88 });
+      return { hit: false, blocked: true, deflectOnlyBlock: true, postureBroken: false, killed: false };
+    }
+
     // Bronze-Warden frontal iron guard blocks standard frontal strikes (not Flying Kick, Deflect, or Bowling!).
     const isFrontal = fromAngleDot > -0.34; // ~110 deg frontal arc
     if (
@@ -2226,14 +2326,14 @@ export function makeEnemies(scene, look, world) {
       enemy.visual.snap('blockG', 0.125);
       enemy.visual.setHitFlash(0.45);
       enemy.snapFrameFlag = true;
-      sound?.play?.('deflect_clang', { gain: 0.55, bell: 1 });
+      sound?.play?.('strike_clink', { gain: 0.85 });
       return { hit: false, blocked: true, postureBroken: false, killed: false };
     }
 
-    // Flying Kick, Deflect, or Bowling shatters Bronze-Warden frontal iron guard!
-    if (enemy.spec.hasIronGuard && enemy.ironGuardUp && (isFlyingKick || isDeflect || ignoreGuard)) {
+    // Flying Kick, Deflect, or Bowling shatters frontal iron guard!
+    if ((enemy.spec.hasIronGuard || enemy.deflectToOpen || enemy.deflectOnly) && enemy.ironGuardUp && (isFlyingKick || isDeflect || ignoreGuard)) {
       enemy.ironGuardUp = false;
-      enemy.guardBreakCooldown = enemy.spec.guardCooldownSec;
+      enemy.guardBreakCooldown = enemy.deflectOnly ? 0.5 : (enemy.spec.guardCooldownSec || 3.4);
       enemy.visual.setGuardHighlight(false);
     }
 
@@ -2260,7 +2360,7 @@ export function makeEnemies(scene, look, world) {
     const postureBroken = enemy.posture >= enemy.maxPosture && enemy.state !== 'stagger';
     if (postureBroken) {
       enemy.posture = enemy.maxPosture;
-      enemy.staggerRemain = FAIRNESS.staggerDurationSec;
+      enemy.staggerRemain = enemy.deflectOnly ? 3.2 : FAIRNESS.staggerDurationSec;
       enemy.ironGuardUp = false;
       enemy.visual.setGuardHighlight(false);
       enemy.vel.set(0, 0, 0);
@@ -2279,6 +2379,12 @@ export function makeEnemies(scene, look, world) {
     }
 
     if (!isDeflect) {
+      // After taking a Counter Strike out of stagger, a deflectOnly guardian regains his iron stance cleanly.
+      if (enemy.deflectOnly) {
+        enemy.posture = 0;
+        enemy.ironGuardUp = true;
+        enemy.visual.setGuardHighlight(true);
+      }
       enemy.visual.snap(reactionClip || 'hit', 0);
       setState(enemy, 'reel');
       if (knockbackDir && knockbackSpeed > 0) {
@@ -2335,7 +2441,7 @@ export function makeEnemies(scene, look, world) {
     enemy.perchCooldown = Math.max(0, enemy.perchCooldown - dt);
     enemy.postureHitAgo += dt;
 
-    if (enemy.spec.hasIronGuard && !enemy.ironGuardUp && enemy.state !== 'stagger') {
+    if ((enemy.spec.hasIronGuard || enemy.deflectOnly || enemy.deflectToOpen) && !enemy.ironGuardUp && enemy.state !== 'stagger') {
       enemy.guardBreakCooldown -= dt;
       if (enemy.guardBreakCooldown <= 0) {
         enemy.ironGuardUp = true;
@@ -2390,15 +2496,78 @@ export function makeEnemies(scene, look, world) {
     if (enemy.state === 'thrown') {
       enemy.throwFlightTimer -= dt;
       enemy.vel.y -= 18.0 * dt;
-      enemy.pos.addScaledVector(enemy.vel, dt);
+
+      const stepX = enemy.vel.x * dt;
+      const stepZ = enemy.vel.z * dt;
+      const hStep = Math.hypot(stepX, stepZ);
+
+      // Block thrown flight against tall walls & locked bronze bell gates (y+1.45m ray clears 0.95m balustrades
+      // for water ring-outs, and yields to unbroken jali/pillar hazards so combat.js breaks them!).
+      if (hStep > 0.005 && world && typeof world.raycast === 'function') {
+        moveDir.set(stepX / hStep, 0, stepZ / hStep);
+        let nearBreakableHazard = false;
+        const intended = enemy.throwIntendedHazard;
+        if (intended && !intended.broken && (intended.kind === 'jali' || intended.kind === 'pillar') && intended.pos) {
+          const hd = Math.hypot(enemy.pos.x - intended.pos.x, enemy.pos.z - intended.pos.z);
+          if (hd <= (intended.radius || 1.2) + 1.55) nearBreakableHazard = true;
+        }
+        if (!nearBreakableHazard && typeof world.findHazard === 'function') {
+          const probe = world.findHazard(enemy.pos, moveDir, 2.2);
+          if (probe && !probe.broken && (probe.kind === 'jali' || probe.kind === 'pillar') && probe.pos) {
+            const hd = Math.hypot(enemy.pos.x - probe.pos.x, enemy.pos.z - probe.pos.z);
+            if (hd <= (probe.radius || 1.2) + 1.55) nearBreakableHazard = true;
+          }
+        }
+        if (!nearBreakableHazard) {
+          slotPos.set(enemy.pos.x, enemy.pos.y + 1.45, enemy.pos.z);
+          const hitDist = world.raycast(slotPos, moveDir, hStep + 0.48);
+          if (Number.isFinite(hitDist) && hitDist < hStep + 0.48) {
+            const allow = Math.max(0, hitDist - 0.48);
+            enemy.pos.x += moveDir.x * allow;
+            enemy.pos.z += moveDir.z * allow;
+            enemy.pos.y += enemy.vel.y * dt;
+            if (typeof world.collideHorizontal === 'function') {
+              world.collideHorizontal(enemy.pos, 0.42, 1.8);
+            }
+            enemy.vel.x = -moveDir.x * 3.2;
+            enemy.vel.z = -moveDir.z * 3.2;
+            enemy.vel.y = 1.0;
+            enemy.floorY = sampleFloorY(enemy.pos.x, enemy.pos.y + 1.2, enemy.pos.z);
+            enemy.mid.set(enemy.pos.x, enemy.pos.y + 1.0, enemy.pos.z);
+            const wallDmg = enemy.deflectOnly || enemy.deflectToOpen ? 65 : 45;
+            ctx.sound?.play?.('pillar_slam', { gain: 0.85 });
+            applyHit(enemy, {
+              hpDamage: wallDmg,
+              postureDamage: 60,
+              stunDuration: FAIRNESS.proneGetupSec,
+              reactionClip: 'thrown',
+              ignoreGuard: true,
+              sound: ctx.sound,
+            });
+            return;
+          }
+        }
+      }
+
+      enemy.pos.x += stepX;
+      enemy.pos.y += enemy.vel.y * dt;
+      enemy.pos.z += stepZ;
       enemy.mid.set(enemy.pos.x, enemy.pos.y + 1.0, enemy.pos.z);
       enemy.floorY = sampleFloorY(enemy.pos.x, enemy.pos.y + 1.2, enemy.pos.z);
       // Environmental collisions (jali, pillar, ring-out, enemy bowling) are resolved in combat.js.
       if (enemy.pos.y <= enemy.floorY && enemy.vel.y < 0) {
         enemy.pos.y = enemy.floorY;
         enemy.vel.set(0, 0, 0);
-        enemy.proneRemain = FAIRNESS.proneGetupSec;
-        setState(enemy, 'prone');
+        const floorDmg = enemy.deflectOnly || enemy.deflectToOpen ? 60 : 35;
+        ctx.sound?.play?.('land_heavy', { gain: 0.8 });
+        applyHit(enemy, {
+          hpDamage: floorDmg,
+          postureDamage: 45,
+          stunDuration: FAIRNESS.proneGetupSec,
+          reactionClip: 'thrown',
+          ignoreGuard: true,
+          sound: ctx.sound,
+        });
       } else if (enemy.throwFlightTimer <= 0) {
         enemy.proneRemain = FAIRNESS.proneGetupSec;
         setState(enemy, 'prone');
@@ -2586,8 +2755,10 @@ export function makeEnemies(scene, look, world) {
       }
     } else if (enemy.state === 'aim') {
       const atk = enemy.attack;
-      const T = enemy.attackHitIndex === 0 ? atk.telegraphSec : (atk.followupSec || enemy.spec.followupTelegraphSec);
-      const locked = enemy.stateTimer >= T - enemy.spec.lockSec;
+      const baseT = enemy.telegraphOverride || atk.telegraphSec;
+      const T = enemy.attackHitIndex === 0 ? baseT : (atk.followupSec || enemy.spec.followupTelegraphSec);
+      const lockWin = enemy.deflectOnly ? 0.34 : enemy.spec.lockSec;
+      const locked = enemy.stateTimer >= T - lockWin;
 
       enemy.vel.x = damp(enemy.vel.x, 0, 12, dt);
       enemy.vel.z = damp(enemy.vel.z, 0, 12, dt);
@@ -2643,7 +2814,9 @@ export function makeEnemies(scene, look, world) {
           enemy.wideMiss = false;
           setState(enemy, 'aim');
         } else {
-          enemy.restTimer = enemy.spec.restMin + Math.random() * (enemy.spec.restMax - enemy.spec.restMin);
+          const rMin = enemy.restMinOverride ?? enemy.spec.restMin;
+          const rMax = enemy.restMaxOverride ?? enemy.spec.restMax;
+          enemy.restTimer = rMin + Math.random() * (rMax - rMin);
           setState(enemy, 'recover');
         }
       }
@@ -2713,7 +2886,8 @@ export function makeEnemies(scene, look, world) {
       const cfg = SANCTUARY_ENCOUNTERS[currentSanctuary];
       const aliveCount = countAliveForSanctuary(currentSanctuary);
 
-      if (st.wave === 1 && !st.wave2Pending && aliveCount <= 1) {
+      const wave2Threshold = cfg.wave1.length <= 1 ? 0 : 1;
+      if (st.wave === 1 && !st.wave2Pending && aliveCount <= wave2Threshold) {
         st.wave2Pending = true;
         st.wave2Timer = cfg.wave2Delay;
       }
@@ -2724,8 +2898,7 @@ export function makeEnemies(scene, look, world) {
           st.wave = 2;
           spawnWave(currentSanctuary, cfg.wave2);
         }
-      }
-      if (st.wave === 2 && !st.cleared && aliveCount === 0) {
+      } else if (st.wave === 2 && !st.cleared && aliveCount === 0) {
         st.cleared = true;
       }
     }
@@ -2788,6 +2961,8 @@ export function makeEnemies(scene, look, world) {
         state: e.state,
         telegraphHeat: +e.telegraphHeat.toFixed(2),
         alive: e.alive,
+        deflectOnly: Boolean(e.deflectOnly),
+        ironGuardUp: Boolean(e.ironGuardUp),
       });
     }
     return list;

@@ -55,7 +55,10 @@ const readAccessor = (idx, normalize = false) => {
   return arr;
 };
 
-const bodyPrim = gltf.meshes.flatMap((m) => m.primitives).find((p) => p.attributes.COLOR_0 !== undefined);
+const bodyMesh = gltf.meshes.find((m) => m.name === 'body');
+const bodyPrim =
+  bodyMesh?.primitives.find((p) => p.attributes.COLOR_0 !== undefined) ||
+  gltf.meshes.flatMap((m) => m.primitives).find((p) => p.attributes.COLOR_0 !== undefined);
 if (!bodyPrim) throw new Error(`No COLOR_0 primitive found in ${inGlb}`);
 
 const pos = readAccessor(bodyPrim.attributes.POSITION);

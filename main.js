@@ -138,7 +138,8 @@ const elPauseRestart = document.getElementById('pause-restart');
 
 let currentPromptText = '';
 let currentCaptionText = '';
-let currentEndingLine = 'Five bells answered. The monsoon gave way to morning.';
+let currentEndingLine =
+  'Five bells answered. Lanterns burn along every stepwell, and the caravans walk home in morning light.';
 
 const ui = {
   setTitleVisible(visible) {
@@ -169,12 +170,17 @@ const ui = {
     elCaption.classList.toggle('on', Boolean(next));
   },
 
-  setSkipHint(active) {
+  setSkipHint(active, text = null) {
+    if (typeof text === 'string' && text.length > 0 && elSkipHint.textContent !== text) {
+      elSkipHint.textContent = text;
+    }
     elSkipHint.classList.toggle('on', Boolean(active));
   },
 
   setEndingLine(text) {
-    const next = text || 'Five bells answered. The monsoon gave way to morning.';
+    const next =
+      text ||
+      'Five bells answered. Lanterns burn along every stepwell, and the caravans walk home in morning light.';
     currentEndingLine = next;
     if (elEndingLine) elEndingLine.textContent = next;
   },
@@ -272,7 +278,7 @@ const sound = makeSound({
 });
 
 // Silent >12s post-bell nudge state (cancelled immediately on any look or move input).
-let postBellWatch = null; // { sanctuary, bellIdx, startZ, timer, nudged, lookRemain }
+let postBellWatch = null;
 
 const eye = makeCamera(cam, {
   ray: (from, dir, far) => world.raycast(from, dir, far),
@@ -303,17 +309,39 @@ const enemies = makeEnemies(scene, look, world);
 
 let ready = false;
 let started = false;
-let mode = 'title'; // 'title' | 'opening' | 'play' | 'bell' | 'arrival' | 'boss' | 'climax' | 'done'
+// 'title' | 'intro' | 'opening' | 'play' | 'bell' | 'arrival' | 'boss' | 'climax' | 'done'
+let mode = 'title';
 let currentSanctuary = 'opening';
 let userPaused = false;
 let veilTimer = 0;
-let bellsRungCount = 0;
 let activeBellPrompt = null;
 let wardenYieldedFlag = false;
 let stillnessMode = false;
 
+// Area 4 — Teach Through Play: one-at-a-time contextual hints that vanish permanently once performed.
+const tutDone = {
+  move: false,
+  vault: false,
+  deflect: false,
+  throw: false,
+  bell: false,
+};
+let tutMovedDist = 0;
+const _lastTutPos = new THREE.Vector3(...OPENING_SPAWN);
+let _hasTutPos = false;
+
 const _shotPos = new THREE.Vector3();
 const _shotTarget = new THREE.Vector3();
+
+function resetTutorialCoach() {
+  tutDone.move = false;
+  tutDone.vault = false;
+  tutDone.deflect = false;
+  tutDone.throw = false;
+  tutDone.bell = false;
+  tutMovedDist = 0;
+  _hasTutPos = false;
+}
 
 const warden = makeWarden(scene, look, world, {
   onYield() {
@@ -385,6 +413,7 @@ function setWeatherImmediate(u) {
   }
 }
 
+// Honest bell count: ALWAYS reflects bells.rungList.length directly (never fabricated!).
 function getLiveCounters() {
   return {
     strikes: combatSys.counters.strikes,
@@ -394,7 +423,7 @@ function getLiveCounters() {
     vaults: parkour.counters.vaults,
     wallRuns: parkour.counters.wallRuns,
     glides: parkour.counters.glides,
-    bellsRung: bellsRungCount,
+    bellsRung: bells.rungList.length,
     hitsTaken: combatSys.counters.hitsTaken,
   };
 }
@@ -418,7 +447,7 @@ function buildSaveSnapshot() {
     wardenDefeated: Boolean(wardenYieldedFlag || warden.isYielded()),
     grounded: groundedSafe || !started,
     inCombatBlow: Boolean(hero.inCombatBlow),
-    inCutscene: mode === 'bell' || mode === 'arrival' || mode === 'climax',
+    inCutscene: Boolean(opening.introActive || mode === 'bell' || mode === 'arrival' || mode === 'climax'),
   };
 }
 
@@ -427,12 +456,27 @@ function persistSafeState({ force = false, throttleMs = 2000 } = {}) {
   return keep.saveSafe(buildSaveSnapshot(), { force, throttleMs });
 }
 
+function syncGatesAndShelters() {
+  for (let i = 0; i < 4; i++) {
+    const rung = bells.isRung(BELL_SPECS[i].id);
+    world.setGateOpen?.(i, rung);
+    world.setBellShelterState?.(i, rung);
+  }
+}
+
 const opening = makeOpening({
   hero,
+  warden,
   world,
   eye,
   input,
   sound,
+  ui,
+  onIntroComplete() {
+    mode = 'play';
+    _lastTutPos.copy(hero.pos);
+    _hasTutPos = true;
+  },
   onArrive() {
     currentSanctuary = 'sanctuary-1';
     mode = 'play';
@@ -461,7 +505,6 @@ const finale = makeFinale({
   },
   onBellFiveRung() {
     bells.markRung('bell-5');
-    bellsRungCount++;
     wardenYieldedFlag = true;
     markGameCleared();
     ui.syncStillnessUnlocks();
@@ -496,9 +539,10 @@ const bells = makeBells({
     weather.update();
   },
   onBellRung(spec) {
-    bellsRungCount++;
+    tutDone.bell = true;
     combatSys.healFull();
     if (spec?.sanctuary) currentSanctuary = spec.sanctuary;
+    syncGatesAndShelters();
 
     // Start silent >12s exit-arch nudge watch for Sanctuaries I-IV.
     if (spec && spec.index < 4) {
@@ -560,10 +604,96 @@ function respawnAtCurrentSanctuary() {
 }
 
 movement.setOnVoidFall(() => {
-  if (mode === 'opening') return; // opening.js handles seamless wind-carry rescue!
+  if (opening.active) return; // opening.js handles seamless wind-carry rescue!
   combatSys.state.hp = Math.max(15, combatSys.state.hp - 10);
   hero.hp = Math.round(combatSys.state.hp);
 });
+
+// ============================================================================
+// Area 4 — One-At-A-Time Device-Aware Contextual Hint Coach
+// ============================================================================
+
+function computeContextualHint() {
+  // Update permanent completion flags from real player actions.
+  if (_hasTutPos) {
+    const stepD = Math.hypot(hero.pos.x - _lastTutPos.x, hero.pos.z - _lastTutPos.z);
+    if (stepD < 8.0) tutMovedDist += stepD;
+  }
+  _lastTutPos.copy(hero.pos);
+  _hasTutPos = true;
+
+  if (!tutDone.move && tutMovedDist >= 4.0) tutDone.move = true;
+  if (
+    !tutDone.vault &&
+    (parkour.counters.vaults >= 1 || (!hero.grounded && hero.vel.y > 4.2 && !opening.active))
+  ) {
+    tutDone.vault = true;
+  }
+
+  const sig = combatSys.getTutorialSignals?.() || {
+    blockedStrikeCount: 0,
+    deflectCount: combatSys.counters.deflects,
+    throwCount: combatSys.counters.throws,
+    strikeCount: combatSys.counters.strikes,
+    enemyTelegraphing: false,
+    canThrow: combatSys.canThrow(),
+  };
+
+  if (!tutDone.deflect && (sig.deflectCount >= 1 || combatSys.counters.deflects >= 1)) {
+    tutDone.deflect = true;
+  }
+  if (!tutDone.throw && (sig.throwCount >= 1 || combatSys.counters.throws >= 1)) {
+    tutDone.throw = true;
+  }
+  if (!tutDone.bell && bells.rungList.length >= 1) {
+    tutDone.bell = true;
+  }
+
+  const lblMove = input.label?.('move') || 'WASD';
+  const lblJump = input.label?.('jump') || 'Space';
+  const lblDeflect = input.label?.('deflect') || 'Right Click / K';
+  const lblAction = input.label?.('action') || 'E';
+
+  // Priority 1: Live contextual Bell prompt (always visible when in range of an unlocked bell).
+  if (activeBellPrompt) {
+    return activeBellPrompt.prompt;
+  }
+
+  // Priority 2: Live contextual Throw prompt (also serves as Hint #4 when posture-broken!).
+  const throwPrompt = combatSys.getContextualPrompt?.();
+  if (throwPrompt) {
+    return throwPrompt;
+  }
+
+  // Priority 3: Opening Aqueduct Move & Vault/Jump hints (one at a time).
+  if (opening.active) {
+    if (!tutDone.move) return `${lblMove} — Run`;
+    if (!tutDone.vault && hero.pos.z <= 70.0) return `${lblJump} — Vault & Jump`;
+    return '';
+  }
+
+  // Priority 4: Deflect teach-through-play in Sanctuary I (or any early fight before first deflect).
+  if (mode === 'play' || mode === 'boss') {
+    const activeFoes = enemies.getActiveCount() + (warden.isActive() && warden.isAlive() ? 1 : 0);
+    if (!tutDone.deflect && activeFoes > 0) {
+      if (sig.blockedStrikeCount >= 2) {
+        return `Strikes bounce off — ${lblDeflect} on gold flash`;
+      }
+      if (sig.enemyTelegraphing || currentSanctuary === 'sanctuary-1') {
+        return `${lblDeflect} — Deflect`;
+      }
+    }
+
+    // Priority 5: First Bell unlocked guidance until Bell I is rung.
+    if (!tutDone.bell && bells.isUnlocked('bell-1') && currentSanctuary === 'sanctuary-1') {
+      return `Ring the Bell — ${lblAction}`;
+    }
+
+    if (!tutDone.move) return `${lblMove} — Run`;
+  }
+
+  return '';
+}
 
 // ============================================================================
 // Title Screen, Resume, Pause Dialog & Clean Full Replay Reset
@@ -592,6 +722,7 @@ function enterSanctuaryState(id, opts = {}) {
   const preset = CANONICAL_SANCTUARIES[key];
 
   // Stop any running story sequence or slow-mo.
+  opening.finish();
   finale.reset();
   look.clearSnap?.();
   loopRef?.slow(1.0);
@@ -622,6 +753,7 @@ function enterSanctuaryState(id, opts = {}) {
       : preset.weather;
 
   bells.syncState(bellList, []);
+  syncGatesAndShelters();
   setWeatherImmediate(targetWeather);
   currentSanctuary = key;
   wardenYieldedFlag = Boolean(opts.yielded);
@@ -641,6 +773,8 @@ function enterSanctuaryState(id, opts = {}) {
   hero.groundY = sp[1];
   hero.setCloseUp(false);
   movement.markSafe?.(sp, yaw);
+  _lastTutPos.copy(hero.pos);
+  _hasTutPos = true;
 
   eye.yaw = yaw;
   eye.pitch = 0.16;
@@ -649,16 +783,20 @@ function enterSanctuaryState(id, opts = {}) {
   eye.cut();
 
   if (key === 'opening') {
-    mode = 'opening';
-    opening.begin();
-    if (opts.spawn) {
-      hero.place(sp[0], sp[1], sp[2], yaw);
-      hero.grounded = true;
-      hero.groundY = sp[1];
+    if (opts.playIntro) {
+      mode = 'opening';
+      opening.startIntro();
+    } else {
+      mode = 'play';
+      opening.begin();
+      if (opts.spawn) {
+        hero.place(sp[0], sp[1], sp[2], yaw);
+        hero.grounded = true;
+        hero.groundY = sp[1];
+      }
+      sound.setMood({ flowSpeed: 0.9, duelHeat: 0 });
     }
-    sound.setMood({ flowSpeed: 0.9, duelHeat: 0 });
   } else if (key === 'sanctuary-5') {
-    opening.finish();
     if (opts.skipArrival !== false) {
       finale.markArrivalPlayed();
     }
@@ -675,7 +813,6 @@ function enterSanctuaryState(id, opts = {}) {
       sound.setMood({ boss: false, duelHeat: 0, flowSpeed: 0 });
     }
   } else {
-    opening.finish();
     mode = 'play';
     if (!opts.peaceful && !bellList.includes(`bell-${key.slice(-1)}`)) {
       enemies.startSanctuary(key);
@@ -683,13 +820,13 @@ function enterSanctuaryState(id, opts = {}) {
     sound.setMood({ duelHeat: 0, flowSpeed: 0, boss: false, dawn: false });
   }
 
-  if (started) {
+  if (started && !opening.introActive) {
     input.on = true;
     input.setTouchVisible(true);
   }
 }
 
-function dismissTitleAndStart({ resume = false, stillness = false } = {}) {
+function dismissTitleAndStart({ resume = false, stillness = false, playIntro = false } = {}) {
   if (!ready) return;
   sound.start();
   sound.play('ui_tap', { gain: 0.7 });
@@ -698,11 +835,16 @@ function dismissTitleAndStart({ resume = false, stillness = false } = {}) {
   started = true;
   ui.setTitleVisible(false);
   ui.setEndingVisible(false);
-  input.on = true;
-  input.setTouchVisible(true);
 
   const saved = resume && !stillness ? keep.get() : null;
   if (saved) {
+    // Resumed players already know core controls unless bells=0.
+    if (saved.bells.length > 0) {
+      tutDone.move = true;
+      tutDone.vault = true;
+      tutDone.deflect = true;
+      tutDone.bell = true;
+    }
     const isPostWarden = saved.wardenDefeated && !saved.bells.includes('bell-5');
     enterSanctuaryState(saved.sanctuary, {
       bells: saved.bells,
@@ -713,7 +855,8 @@ function dismissTitleAndStart({ resume = false, stillness = false } = {}) {
       peaceful: saved.bells.includes('bell-5'),
     });
   } else {
-    enterSanctuaryState('opening', { bells: [], weather: 0.0 });
+    resetTutorialCoach();
+    enterSanctuaryState('opening', { bells: [], weather: 0.0, playIntro });
   }
 }
 
@@ -727,10 +870,10 @@ function fullReplayReset({ clearSave = true, stillness = false } = {}) {
     elPauseDialog.returnValue = '';
   }
   userPaused = false;
-  bellsRungCount = 0;
   wardenYieldedFlag = false;
   activeBellPrompt = null;
   postBellWatch = null;
+  resetTutorialCoach();
   applyStillnessMode(stillness);
 
   sound.restoreMusic(0.05);
@@ -743,12 +886,20 @@ function fullReplayReset({ clearSave = true, stillness = false } = {}) {
   started = true;
   ui.setTitleVisible(false);
   ui.setEndingVisible(false);
-  enterSanctuaryState('opening', { bells: [], weather: 0.0 });
+  enterSanctuaryState('opening', { bells: [], weather: 0.0, playIntro: false });
   sound.setBed('rain_bed', 1.0);
 }
 
 function openPauseDialog() {
-  if (!started || userPaused || mode === 'title' || mode === 'arrival' || mode === 'climax' || mode === 'done') {
+  if (
+    !started ||
+    userPaused ||
+    mode === 'title' ||
+    opening.introActive ||
+    mode === 'arrival' ||
+    mode === 'climax' ||
+    mode === 'done'
+  ) {
     return;
   }
   userPaused = true;
@@ -771,25 +922,33 @@ function closePauseDialog() {
   }
   elPauseDialog.returnValue = '';
   loopRef?.pause(false);
-  if (started && mode !== 'bell' && mode !== 'arrival' && mode !== 'climax' && mode !== 'done') {
+  if (
+    started &&
+    !opening.introActive &&
+    mode !== 'bell' &&
+    mode !== 'arrival' &&
+    mode !== 'climax' &&
+    mode !== 'done'
+  ) {
     input.on = true;
     input.setTouchVisible(true);
   }
 }
 
+// Real Begin click on a fresh run plays the skippable Premise C (~19s) opening!
 elBegin.addEventListener('click', () => {
   const shouldResume = elBegin.dataset.action === 'continue';
-  dismissTitleAndStart({ resume: shouldResume, stillness: false });
+  dismissTitleAndStart({ resume: shouldResume, stillness: false, playIntro: !shouldResume });
 });
 
 elFresh.addEventListener('click', () => {
   keep.clear();
-  dismissTitleAndStart({ resume: false, stillness: false });
+  dismissTitleAndStart({ resume: false, stillness: false, playIntro: true });
 });
 
 elStillnessTitle?.addEventListener('click', () => {
   keep.clear();
-  dismissTitleAndStart({ resume: false, stillness: true });
+  dismissTitleAndStart({ resume: false, stillness: true, playIntro: false });
 });
 
 elTitleSound.addEventListener('click', () => {
@@ -843,8 +1002,17 @@ elPauseDialog.addEventListener('close', () => {
   }
 });
 
-// Global key handling: Esc pause, Bell I-IV & Storm-Warden arrival skip.
+// Global key handling: Premise C intro skip, Bell I-IV skip, Warden arrival skip, Esc pause.
 window.addEventListener('keydown', (e) => {
+  if (opening.introActive) {
+    if (
+      (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') &&
+      opening.trySkipIntro()
+    ) {
+      e.preventDefault();
+    }
+    return;
+  }
   if (bells.active && bells.trySkip()) {
     e.preventDefault();
     return;
@@ -855,7 +1023,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Escape') {
     if (elPauseDialog.open) return; // Native <dialog> handles Esc close automatically.
-    if (started && (mode === 'opening' || mode === 'play' || mode === 'boss')) {
+    if (started && (mode === 'play' || mode === 'boss')) {
       e.preventDefault();
       openPauseDialog();
     }
@@ -863,6 +1031,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('pointerdown', () => {
+  if (opening.introActive) {
+    opening.trySkipIntro();
+    return;
+  }
   if (bells.active) {
     bells.trySkip();
     return;
@@ -882,7 +1054,6 @@ keep.bindLifecycle(() => (started ? buildSaveSnapshot() : null));
 function stepPostBellNudge(dt, horizSpeed) {
   if (!postBellWatch) return;
 
-  // Cancel cleanly once Kavi leaves the sanctuary, moves north toward the exit, or fights.
   const movedNorth = postBellWatch.startZ - hero.pos.z > 6.5;
   const changedSanctuary = currentSanctuary !== postBellWatch.sanctuary;
   const inFight = combatSys.getDuelHeat() > 0.25 || enemies.getActiveCount() > 0;
@@ -903,7 +1074,6 @@ function stepPostBellNudge(dt, horizSpeed) {
     sound.play('wind_chime', { bell: postBellWatch.bellIdx, gain: 0.16 });
   }
 
-  // Gentle <= 15% yaw bias toward north exit arch (yaw = 0), cancelled on any input.
   if (postBellWatch.lookRemain > 0) {
     postBellWatch.lookRemain = Math.max(0, postBellWatch.lookRemain - dt);
     const wrappedYaw = Math.atan2(Math.sin(eye.yaw), Math.cos(eye.yaw));
@@ -914,6 +1084,7 @@ function stepPostBellNudge(dt, horizSpeed) {
 function syncSanctuaryProgression() {
   const detected = world.sanctuaryAt(hero.pos);
   if (detected && detected !== 'opening' && detected !== currentSanctuary) {
+    // Only advance sanctuary tracker when grounded/on valid sanctuary elevation.
     currentSanctuary = detected;
     const sp = world.spawns[detected]?.pos;
     if (sp) movement.markSafe?.(sp, 0);
@@ -928,10 +1099,16 @@ function syncSanctuaryProgression() {
     }
   }
 
-  // Launch Storm-Warden 3.2s Arrival Beat upon first natural arrival at Sanctuary V Summit!
+  // Area 5 strict gate: ONLY trigger Iron-Ringer Boss when ALL 4 bells are rung AND
+  // Kavi is physically standing on the Summit Arena (never from under-world glide!).
+  const onSummit =
+    typeof world.isOnSummit === 'function'
+      ? world.isOnSummit(hero.pos)
+      : hero.pos.z <= -404 && hero.pos.y >= 54.0 && Math.hypot(hero.pos.x, hero.pos.z + 424) <= 22.0;
+
   if (
-    currentSanctuary === 'sanctuary-5' &&
-    hero.pos.z <= -404 &&
+    bells.hasAllFourBells() &&
+    onSummit &&
     !warden.isActive() &&
     !wardenYieldedFlag &&
     !bells.isRung('bell-5') &&
@@ -966,7 +1143,18 @@ function step(dt) {
     return;
   }
 
-  if (mode === 'opening') {
+  // Premise C skippable opening cutscene (mode === 'opening' until skipped or finished).
+  if (mode === 'opening' && opening.introActive) {
+    world.update(dt);
+    water.update(dt);
+    cranes.update(dt);
+    ui.setPrompt('');
+    ui.setEmber(100);
+    return;
+  }
+
+  // Live playable Opening Aqueduct sprint (mode === 'play' while opening.active).
+  if (mode === 'play' && opening.active) {
     movement.setCombatLocked(false);
     parkour.setCombatLocked(false);
     parkour.setActionGuards({ hasBellTarget: false, hasThrowTarget: false });
@@ -980,7 +1168,7 @@ function step(dt) {
 
     sound.setMood({ flowSpeed: 0.9, duelHeat: 0, boss: false, dawn: false });
     sound.setBed('rain_bed', Math.max(0, 1 - look.weather));
-    ui.setPrompt('');
+    ui.setPrompt(computeContextualHint());
     ui.setEmber(hero.hp);
     return;
   }
@@ -1030,11 +1218,8 @@ function step(dt) {
     // Silent >12s post-bell exit-arch nudge outside combat.
     stepPostBellNudge(dt, horizSpeed);
 
-    // Zero-HUD diegetic feedback only: contextual corner prompt + outer-14% ember vignette.
-    const promptText = activeBellPrompt
-      ? activeBellPrompt.prompt
-      : combatSys.getContextualPrompt() || '';
-    ui.setPrompt(promptText);
+    // Zero-HUD diegetic feedback + one-at-a-time teach-through-play hint coach.
+    ui.setPrompt(computeContextualHint());
     ui.setEmber(hero.hp);
 
     // Adaptive bar-synced music mood & rain bed driven by 1 - uWeather.
@@ -1067,14 +1252,13 @@ function draw(dt, alpha, meta) {
   }
 
   // Drive cinematic story clocks in draw(dt) so hitstop freezes (0.08s / 0.18s) never stall
-  // rituals. On 30Hz/60Hz/120Hz GPUs rawGap <= 0.034s so timings are exact real-time seconds;
-  // on 1fps software SwiftShader, cap pre-strike at 0.42s (preserving the 1.40s silence window)
-  // and post-strike at 1.0s so the 11.5s dawn reveal finishes cleanly without dragging.
+  // rituals while remaining exact real-time seconds on 30Hz/60Hz/120Hz GPUs.
   if (!userPaused) {
     const rawGap = loopRef ? loopRef.now.lastGap : dt;
     const safeGap = Number.isFinite(rawGap) ? rawGap : dt;
     const cap = finale.active && finale.elapsed >= 3.4 ? 1.0 : 0.42;
     const storyDt = Math.min(Math.max(dt, safeGap), cap);
+    opening.updateIntro(storyDt);
     bells.update(storyDt);
     finale.update(storyDt);
   }
@@ -1130,6 +1314,15 @@ window.ambar = {
       });
     }
 
+    const tutSig = combatSys.getTutorialSignals?.() || {
+      blockedStrikeCount: 0,
+      deflectCount: combatSys.counters.deflects,
+      throwCount: combatSys.counters.throws,
+      strikeCount: combatSys.counters.strikes,
+      enemyTelegraphing: false,
+      canThrow: combatSys.canThrow(),
+    };
+
     return {
       ready,
       started,
@@ -1141,6 +1334,20 @@ window.ambar = {
       stillness: stillnessMode,
       cleared: isGameCleared(),
       endingLine: currentEndingLine,
+      hint: currentPromptText,
+      isTouch: Boolean(input.isTouch),
+      input: {
+        isTouch: Boolean(input.isTouch),
+      },
+      tutorial: {
+        ...tutDone,
+        canThrow: Boolean(tutSig.canThrow),
+        blockedStrikeCount: tutSig.blockedStrikeCount,
+        deflectCount: tutSig.deflectCount,
+        throwCount: tutSig.throwCount,
+        strikeCount: tutSig.strikeCount,
+        enemyTelegraphing: Boolean(tutSig.enemyTelegraphing),
+      },
       hero: {
         x: Number(hero.pos.x.toFixed(3)),
         y: Number(hero.pos.y.toFixed(3)),
@@ -1173,7 +1380,12 @@ window.ambar = {
       dismissTitleAndStart({
         resume: Boolean(opts.resume),
         stillness: Boolean(opts.stillness),
+        playIntro: Boolean(opts.intro),
       });
+    },
+
+    startIntro() {
+      dismissTitleAndStart({ resume: false, stillness: false, playIntro: true });
     },
 
     place(x, y, z, yaw = 0) {
@@ -1270,17 +1482,21 @@ window.ambar = {
       return finale.startArrival();
     },
 
+    // Honest startFinale: preserves ONLY actually rung bells (never fabricates bell-1..4!).
     startFinale() {
       if (!started) {
         started = true;
         ui.setTitleVisible(false);
       }
+      const actualBells = bells.rungList.slice();
+      const actualWeather = actualBells.length >= 4 ? Math.max(look.weather, 0.88) : look.weather;
       enterSanctuaryState('sanctuary-5', {
-        bells: ['bell-1', 'bell-2', 'bell-3', 'bell-4'],
-        weather: 0.88,
+        bells: actualBells,
+        weather: actualWeather,
         yielded: true,
       });
-      bells.syncState(['bell-1', 'bell-2', 'bell-3', 'bell-4'], []);
+      bells.syncState(actualBells, []);
+      syncGatesAndShelters();
       finale.start();
     },
 
@@ -1305,7 +1521,7 @@ window.ambar = {
 };
 
 // ============================================================================
-// Boot Sequence: Load Assets -> Unseen Shader Warm-Up -> Enable Live Title
+// Boot Sequence: Load Assets -> Unseen Shader Warm-Up -> Enable Live Title C
 // ============================================================================
 
 async function boot() {
@@ -1313,9 +1529,12 @@ async function boot() {
   ui.syncReducedMotion(reducedMotion);
   configureTitleButtons(savedRun);
 
-  // Place Kavi on the high monsoon aqueduct in heroic martial stance overlooking the valley.
+  // Lock all gates & shelter states to initial storm state on boot.
+  syncGatesAndShelters();
+
+  // Stage Title C (Kneeling Diya Threshold) on the foreground stone ledge.
   setWeatherImmediate(0.0);
-  opening.placeOnAqueduct({ titlePose: true });
+  opening.placeOnTitleThreshold();
   opening.updateTitleCamera(0.016, reducedMotion);
   eye.follow(hero.renderPos, hero.vel, 0.016);
   look.update(0.016, hero.renderPos, hero.vel);
@@ -1323,8 +1542,8 @@ async function boot() {
   // Wait for packed hero/enemy/warden GLB rigs so unseen warm-up compiles real skinned shaders.
   await Promise.allSettled([hero.ready, enemies.ready, warden.ready]);
 
-  // Re-apply heroic martial guard once real GLB mixer is active on title screen.
-  opening.placeOnAqueduct({ titlePose: true });
+  // Re-apply Title C kneeling pose once real GLB mixer is loaded.
+  opening.placeOnTitleThreshold();
 
   // Register hero meshes as shadow casters and run unseen shader + mirror + uSnap warm-up!
   const warmMeshes = [
@@ -1343,7 +1562,7 @@ async function boot() {
   look.update(0.016, hero.renderPos, hero.vel);
   look.warm(gl, scene, cam, warmMeshes, water);
 
-  // Start continuous live render loop behind the title screen.
+  // Start continuous live render loop behind Title C.
   await loop.start();
 
   ready = true;

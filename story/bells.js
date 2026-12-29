@@ -1,7 +1,6 @@
 // Sanctuary I-V bronze bell progression, golden aura / harmonic readiness cue,
-// and directed 5.0-second palm-strike ritual for Bells I-IV (Bell V delegates to finale.js).
-// Aligns Kavi's right palm directly to each bronze bell's live 3D strike rim (<= 0.08m) and
-// frames full head-to-boot Kavi + bronze bell + Rajput arch cleanly clear of letterbox bars.
+// device-aware prompts, living shelter/gate transitions, and directed palm-strike ritual
+// for Bells I-IV (Bell V delegates to finale.js).
 
 import * as THREE from 'three';
 
@@ -15,6 +14,13 @@ export const BELL_SPECS = [
     pos: [0, 4.5, -46],
     weather: 0.25,
     caption: 'The flood remembers the sky.',
+    shelterCaption: 'Lanterns wake along the steps. The passage north opens.',
+    shelterPan: {
+      from: [-6.4, 10.2, -31.0],
+      to: [4.8, 9.6, -40.5],
+      targetFrom: [2.2, 6.2, -36.0],
+      targetTo: [0.0, 7.0, -54.0],
+    },
   },
   {
     id: 'bell-2',
@@ -23,6 +29,13 @@ export const BELL_SPECS = [
     pos: [0, 13.0, -146],
     weather: 0.5,
     caption: 'Light breaks through carved stone.',
+    shelterCaption: 'Gallery lanterns answer the bronze. The viaduct gate rises.',
+    shelterPan: {
+      from: [-5.5, 16.4, -135.0],
+      to: [4.2, 16.0, -141.0],
+      targetFrom: [0.0, 14.5, -142.0],
+      targetTo: [0.0, 14.8, -151.0],
+    },
   },
   {
     id: 'bell-3',
@@ -31,6 +44,13 @@ export const BELL_SPECS = [
     pos: [0, 29.0, -271],
     weather: 0.75,
     caption: 'The gorge opens to the wind.',
+    shelterCaption: 'Beacon lamps kindle across the gorge. The mirror court opens.',
+    shelterPan: {
+      from: [-5.8, 32.4, -260.0],
+      to: [4.5, 32.0, -266.0],
+      targetFrom: [0.0, 30.5, -268.0],
+      targetTo: [0.0, 30.6, -275.0],
+    },
   },
   {
     id: 'bell-4',
@@ -39,6 +59,13 @@ export const BELL_SPECS = [
     pos: [0, 29.2, -340],
     weather: 0.88,
     caption: 'Still water holds the sun.',
+    shelterCaption: 'The valley lanterns shine as one. The summit ascent stands open.',
+    shelterPan: {
+      from: [-6.0, 32.6, -329.0],
+      to: [4.8, 32.4, -335.0],
+      targetFrom: [0.0, 30.8, -337.0],
+      targetTo: [0.0, 31.2, -345.0],
+    },
   },
   {
     id: 'bell-5',
@@ -47,15 +74,17 @@ export const BELL_SPECS = [
     pos: [0, 56.5, -441],
     weather: 1.0,
     caption: '',
+    shelterCaption: '',
   },
 ];
 
 const RITUAL = {
   STRIKE_AT: 0.6,
   SKIP_AT: 1.0,
-  CLEAR_END: 3.6,
-  UNLOCK_AT: 4.2,
-  TOTAL: 5.0,
+  SHELTER_PAN_START: 1.75,
+  CLEAR_END: 3.65,
+  UNLOCK_AT: 4.25,
+  TOTAL: 5.05,
   RANGE: 3.4,
   GREAT_BELL_RANGE: 4.0,
 };
@@ -93,6 +122,10 @@ export function makeBells({
   const camFrom = new THREE.Vector3();
   const camTo = new THREE.Vector3();
   const camTarget = new THREE.Vector3();
+  const panFrom = new THREE.Vector3();
+  const panTo = new THREE.Vector3();
+  const panTargetFrom = new THREE.Vector3();
+  const panTargetTo = new THREE.Vector3();
   const pullDir = new THREE.Vector3();
   const rayFrom = new THREE.Vector3();
   const bellBox = new THREE.Box3();
@@ -163,7 +196,6 @@ export function makeBells({
     return out.set(spec.pos[0], spec.pos[1], spec.pos[2]);
   }
 
-  // Compute exact south-facing bronze strike rim directly from live world bell geometry.
   function measureBellRim(spec, floorY, outRim) {
     resolveBellPos(spec, bellPos);
     const wb = findWorldBell(spec);
@@ -190,7 +222,6 @@ export function makeBells({
     return outRim.set(bellPos.x, defaultRimY, bellPos.z + defaultRadius);
   }
 
-  // Refine strikeMark so Kavi's real extended right palm touches within <= 0.08m of bronze rim.
   function alignStrikeMarkToPalm(floorY) {
     strikeMark.set(rimPoint.x - 0.14, floorY, rimPoint.z + 0.68);
     if (typeof hero.getHandWorldPos !== 'function') return;
@@ -208,7 +239,6 @@ export function makeBells({
     hero.draw?.(0.001, 1, { frozen: false, speed: 1 });
     hero.getHandWorldPos('right', handScratch);
 
-    // Offset Kavi horizontally so palm sits flush against the bronze strike rim / clapper.
     const dx = rimPoint.x - handScratch.x;
     const dz = rimPoint.z - 0.28 - handScratch.z;
     if (Number.isFinite(dx) && Math.abs(dx) < 0.9) strikeMark.x += dx;
@@ -247,6 +277,10 @@ export function makeBells({
       wb.rung = true;
       wb.ready = false;
     }
+    if (spec.index < 4) {
+      world.setBellShelterState?.(spec.index, true);
+      world.setGateOpen?.(spec.index, true);
+    }
   }
 
   function syncState(bellsArray = [], unlockedArray = []) {
@@ -258,6 +292,10 @@ export function makeBells({
       worldBells[i].rung = false;
       worldBells[i].ready = false;
     }
+    for (let i = 0; i < 4; i++) {
+      world.setBellShelterState?.(i, false);
+      world.setGateOpen?.(i, false);
+    }
     for (const id of bellsArray) {
       const spec = getBellSpec(id);
       if (spec) {
@@ -265,6 +303,10 @@ export function makeBells({
         if (worldBells[spec.index]) {
           worldBells[spec.index].rung = true;
           worldBells[spec.index].ready = false;
+        }
+        if (spec.index < 4) {
+          world.setBellShelterState?.(spec.index, true);
+          world.setGateOpen?.(spec.index, true);
         }
       }
     }
@@ -277,10 +319,20 @@ export function makeBells({
     }
   }
 
+  function hasAllFourBells() {
+    return (
+      rungIds.has('bell-1') &&
+      rungIds.has('bell-2') &&
+      rungIds.has('bell-3') &&
+      rungIds.has('bell-4')
+    );
+  }
+
   function getNearbyReadyBell(heroPos) {
     if (!heroPos || active) return null;
     let best = null;
     let bestDist = Infinity;
+    const act = input.label?.('action') || 'E';
 
     for (const spec of BELL_SPECS) {
       if (!unlockedIds.has(spec.id) || rungIds.has(spec.id)) continue;
@@ -295,7 +347,7 @@ export function makeBells({
         best = {
           ...spec,
           dist: horiz,
-          prompt: spec.index === 4 ? 'E — Ring the Great Bell' : 'E — Ring Bell',
+          prompt: spec.index === 4 ? `${act} — Ring the Great Bell` : `${act} — Ring Bell`,
         };
       }
     }
@@ -310,6 +362,12 @@ export function makeBells({
     unlockedIds.delete(currentBell.id);
     world.ringBell?.(currentBell.index);
 
+    // Light caravan shelter lanterns/travellers & slide the bronze passage gate open!
+    if (currentBell.index < 4) {
+      world.setBellShelterState?.(currentBell.index, true);
+      world.setGateOpen?.(currentBell.index, true);
+    }
+
     sound.play('bell_ring', {
       bell: currentBell.index,
       gain: 1.0,
@@ -322,7 +380,6 @@ export function makeBells({
     resolveBellPos(currentBell, bellPos);
     water.addRipple?.(bellPos.x, bellPos.z, 2.5);
 
-    // Expanding vertical golden resonance ring right at the palm-to-bronze rim impact.
     waveMesh.position.copy(rimPoint);
     waveMesh.rotation.set(0, 0, 0);
     waveMesh.scale.setScalar(0.5);
@@ -332,7 +389,6 @@ export function makeBells({
     loop.freeze(0.08);
     eye.shake(0.14);
 
-    // Refill Kavi vitality & clear posture on every bell sounded.
     hero.hp = hero.maxHp ?? 100;
     hero.posture = 0;
 
@@ -343,7 +399,6 @@ export function makeBells({
     const spec = getBellSpec(idOrIdx);
     if (!spec) return false;
 
-    // Fifth Great Bell launches the dedicated 11.5s dawn climax.
     if (spec.index === 4) {
       unlockedIds.delete(spec.id);
       onStartFinale?.();
@@ -417,13 +472,12 @@ export function makeBells({
   }
 
   function trySkip() {
-    if (!active || elapsed < RITUAL.SKIP_AT) return false;
+    if (!active || unlockedControls || elapsed < RITUAL.SKIP_AT) return false;
     finishRitual();
     return true;
   }
 
   function updateAuraAndHum(dt) {
-    // Animate golden resonance shockwave expanding cleanly from the bell rim.
     if (waveAge >= 0) {
       waveAge += dt;
       const u = waveAge / 1.35;
@@ -436,7 +490,6 @@ export function makeBells({
       }
     }
 
-    // Find nearest unlocked unrung bell to display golden aura & harmonic hum.
     let readySpec = null;
     let bestDist = Infinity;
     for (const spec of BELL_SPECS) {
@@ -495,8 +548,6 @@ export function makeBells({
       hero.groundY = floorY;
       hero.yaw = 0;
 
-      // Ray-checked 38-degree side-angle framing Kavi head-to-boot + full bronze bell rim.
-      // Target sits at chest/rim height (floorY + 1.42) so bottom letterbox NEVER crops waist!
       rayFrom.set(bellPos.x, focusY, (strikeMark.z + bellPos.z) * 0.5);
       pullDir.set(0.62, 0.08, 0.78).normalize();
       const hit = world.raycast ? world.raycast(rayFrom, pullDir, 6.2) : 6.2;
@@ -507,7 +558,7 @@ export function makeBells({
       return;
     }
 
-    // 0.60 s: Palm impact squarely against bronze bell lip!
+    // 0.60 s: Palm impact squarely against bronze bell lip -> shelter lanterns + gate open!
     if (!struck) {
       hero.pos.copy(strikeMark);
       hero.prevPos?.copy(hero.pos);
@@ -515,41 +566,64 @@ export function makeBells({
       applyStrikeEffects();
     }
 
-    // Allow skip hint after 1.0 s.
     if (elapsed >= RITUAL.SKIP_AT && elapsed < RITUAL.UNLOCK_AT) {
-      ui.setSkipHint(true);
+      const skipKey = input.label?.('skip') || 'Space';
+      ui.setSkipHint(true, `${skipKey} — Skip`);
     }
 
-    // 0.60 -> 3.60 s: Sweep weather smoothly & pull back along ray-checked 13m clear sightline.
+    // 0.60 -> 1.75 s: Sweep weather & pull back behind ringing bronze bell arch.
+    if (elapsed < RITUAL.SHELTER_PAN_START) {
+      const wBlend = smoothstep(RITUAL.STRIKE_AT, RITUAL.CLEAR_END, elapsed);
+      onWeatherChange?.(startWeather + (targetWeather - startWeather) * wBlend);
+
+      if (elapsed >= 0.8 && currentBell.caption) {
+        ui.setCaption(currentBell.caption);
+      }
+
+      const p = smoothstep(RITUAL.STRIKE_AT, RITUAL.SHELTER_PAN_START, elapsed);
+      rayFrom.set(bellPos.x, focusY + 0.4, strikeMark.z);
+      pullDir.set(0.32, 0.24, 0.91).normalize();
+      const maxPull = 5.2 + p * 5.2;
+      const hit = world.raycast ? world.raycast(rayFrom, pullDir, maxPull + 0.8) : maxPull + 0.8;
+      const clearDist = Math.max(4.0, Math.min(maxPull, hit - 0.8));
+      camTo.copy(rayFrom).addScaledVector(pullDir, clearDist);
+      camTarget.set(bellPos.x, Math.min(rimMidY, focusY + 0.5 + p * 0.4), bellPos.z - p * 2.0);
+      eye.setShot(camTo, camTarget, 52 + p * 4, { rate: 4.5 });
+      return;
+    }
+
+    // 1.75 -> 3.65 s (1.9s): Clear living-world pan showing lit travellers/lanterns & rising gate!
     if (elapsed < RITUAL.CLEAR_END) {
       const wBlend = smoothstep(RITUAL.STRIKE_AT, RITUAL.CLEAR_END, elapsed);
       onWeatherChange?.(startWeather + (targetWeather - startWeather) * wBlend);
 
-      if (elapsed >= 0.85 && currentBell.caption) {
-        ui.setCaption(currentBell.caption);
+      if (currentBell.shelterCaption) {
+        ui.setCaption(currentBell.shelterCaption);
       }
 
-      rayFrom.set(bellPos.x, focusY + 0.4, strikeMark.z);
-      pullDir.set(0.32, 0.24, 0.91).normalize();
-      const maxPull = 5.2 + wBlend * 8.2;
-      const hit = world.raycast ? world.raycast(rayFrom, pullDir, maxPull + 0.8) : maxPull + 0.8;
-      const clearDist = Math.max(4.0, Math.min(maxPull, hit - 0.8));
-      camTo.copy(rayFrom).addScaledVector(pullDir, clearDist);
-      camTarget.set(
-        bellPos.x,
-        Math.min(rimMidY, focusY + 0.55 + wBlend * 0.75),
-        bellPos.z - wBlend * 3.5,
-      );
-      eye.setShot(camTo, camTarget, 52 + wBlend * 6, { rate: 4.5 });
+      const panSpec = currentBell.shelterPan;
+      if (panSpec) {
+        const k = smoothstep(RITUAL.SHELTER_PAN_START, RITUAL.CLEAR_END, elapsed);
+        panFrom.set(...panSpec.from);
+        panTo.set(...panSpec.to);
+        panTargetFrom.set(...panSpec.targetFrom);
+        panTargetTo.set(...panSpec.targetTo);
+        camTo.lerpVectors(panFrom, panTo, k);
+        camTarget.lerpVectors(panTargetFrom, panTargetTo, k);
+        eye.setShot(camTo, camTarget, 56, {
+          snap: elapsed < RITUAL.SHELTER_PAN_START + dt * 2,
+          rate: 4.0,
+        });
+      }
       return;
     }
 
-    // Lock final weather value at 3.60 s and clear caption.
+    // Lock final weather value at 3.65 s and clear caption.
     onWeatherChange?.(targetWeather);
     ui.setCaption('');
     ui.setSkipHint(false);
 
-    // 4.20 s: Smooth blend back into live follow camera and unlock controls (zero hard cut).
+    // 4.25 s: Smooth blend back into live follow camera and unlock controls (zero hard cut).
     if (!unlockedControls && elapsed >= RITUAL.UNLOCK_AT) {
       unlockedControls = true;
       ui.setCinema(false);
@@ -571,6 +645,10 @@ export function makeBells({
     cancelRitual();
     rungIds.clear();
     unlockedIds.clear();
+    for (let i = 0; i < 4; i++) {
+      world.setBellShelterState?.(i, false);
+      world.setGateOpen?.(i, false);
+    }
     waveAge = -1;
     waveMesh.visible = false;
     auraMesh.visible = false;
@@ -588,6 +666,7 @@ export function makeBells({
     get rungList() {
       return BELL_SPECS.map((s) => s.id).filter((id) => rungIds.has(id));
     },
+    hasAllFourBells,
     isRung(id) {
       return rungIds.has(id);
     },

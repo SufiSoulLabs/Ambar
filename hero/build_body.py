@@ -1,350 +1,327 @@
-"""Build Kavi's CC0 MakeHuman base body at 7.4-head heroic athletic proportions.
+"""Build calibrated adult MakeHuman CC0 base bodies for AMBAR's Kavi and Storm-Warden.
 
 Usage:
-    /home/antigravity/work-ambar/py/bin/python build_body.py \\
-        /home/antigravity/work-ambar/anny/anny/data/mpfb2 \\
-        /home/antigravity/work-ambar/anny/anny/data/faceunits01/targets/faceunits \\
-        /home/antigravity/work-ambar/hero_build/kavi_body.npz
+    python build_body.py <mpfb2_dir> <faceunits_dir> <out.npz> [--variant kavi|warden]
 
-Conventions:
-    Faces +X, left +Y, up +Z, feet grounded strictly at z = 0.0.
-    Total standing height is calibrated to 1.18 units (~1.83 m at 1.55 Three.js scale,
-    or 1.75 m at 1.48 scale) with:
-      - Head height ratio: ~7.4 heads tall (both crown-to-chin and 2*(eye-to-chin))
-      - Shoulder breadth:  ~2.4 head-heights across outer deltoids
-      - Hip joint height:  ~53.5% of total height, narrow athletic waist & hips
-      - Hand length:       ~10.5% of total height
+Variants:
+  - `kavi` (Option C — Monsoon Ascetic):
+      26yo lean athletic Rajasthani fighter, standing height 1.1800, ~7.4 heads tall,
+      hand length ~10.5%, chiseled adult jawline.
+  - `warden` (Option A — Bell-Foundry Marshal):
+      48yo heavier, broader-shouldered, thicker-chested veteran marshal
+      (~1.05x height = 1.2400, ~1.22x torso/shoulder breadth, aged square jaw,
+      deeper brow — ZERO twin face or body with Kavi!).
 """
 from __future__ import annotations
 
+import argparse
 import gzip
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
 
 
-def both(group_and_name: str, weight: float) -> dict[str, float]:
-    group, name = group_and_name.split("/", 1)
-    return {f"{group}/l-{name}": weight, f"{group}/r-{name}": weight}
+def both(path: str, weight: float) -> dict[str, float]:
+    folder, leaf = path.rsplit("/", 1)
+    return {f"{folder}/l-{leaf}": weight, f"{folder}/r-{leaf}": weight}
 
 
-# Original adult South-Asian / Indian athletic male build (distinct from Vesper)
-MACRO = {
-    "universal-male-young-maxmuscle-averageweight": 0.60,
+# ---- KAVI (Option C: 26yo lean athletic Rajasthani monsoon ascetic)
+KAVI_MACRO = {
+    "universal-male-young-maxmuscle-averageweight": 0.62,
     "asian-male-young": 0.44,
     "african-male-young": 0.24,
     "caucasian-male-young": 0.32,
     "proportions/male-young-maxmuscle-averageweight-idealproportions": 0.90,
 }
-
-# Adult noble face (calm open eyes, level brows, sculptural jaw/cheekbones, zero baby cheeks or scowl)
-FACE = {
-    **both("eyes/eye-scale-incr", 0.52),
-    **both("eyes/eye-height1-incr", 0.22),
-    **both("eyes/eye-height2-incr", 0.48),
-    **both("eyes/eye-height3-incr", 0.28),
-    **both("eyes/eye-bag-decr", 1.00),
-    **both("eyes/eye-bag-in", 0.50),
-    **both("eyes/eye-eyefold-up", 0.55),
+KAVI_FACE = {
+    **both("eyes/eye-scale-incr", 0.50),
+    **both("eyes/eye-height1-incr", 0.18),
+    **both("eyes/eye-height2-incr", 0.42),
+    **both("eyes/eye-height3-incr", 0.24),
+    **both("eyes/eye-bag-decr", 0.90),
+    **both("eyes/eye-bag-in", 0.45),
+    **both("eyes/eye-eyefold-up", 0.50),
     **both("eyes/eye-trans-out", 0.08),
-    "head/head-oval": 0.18,
-    "head/head-square": 0.44,
+    "head/head-oval": 0.16,
+    "head/head-square": 0.48,
     "head/head-rectangular": 0.14,
-    "head/head-fat-decr": 0.68,
-    "neck/neck-double-decr": 0.90,
-    "chin/chin-prominent-incr": 0.52,
-    "chin/chin-bones-incr": 0.74,
-    "chin/chin-width-incr": 0.42,
-    "chin/chin-height-incr": 0.08,
-    "chin/chin-jaw-drop-decr": 0.28,
-    **both("cheek/cheek-bones-incr", 0.68),
-    **both("cheek/cheek-volume-decr", 0.42),
+    "head/head-fat-decr": 0.72,
+    "neck/neck-double-decr": 0.92,
+    "chin/chin-prominent-incr": 0.56,
+    "chin/chin-bones-incr": 0.78,
+    "chin/chin-width-incr": 0.44,
+    "chin/chin-height-incr": 0.10,
+    "chin/chin-jaw-drop-decr": 0.30,
+    **both("cheek/cheek-bones-incr", 0.70),
+    **both("cheek/cheek-volume-decr", 0.44),
     **both("cheek/cheek-inner-decr", 0.30),
     "nose/nose-scale-horiz-decr": 0.08,
     "nose/nose-scale-vert-decr": 0.04,
-    "nose/nose-volume-decr": 0.10,
-    "eyebrows/eyebrows-trans-up": 0.22,
-    "mouth/mouth-angles-up": 0.16,
-    "mouth/mouth-lowerlip-volume-incr": 0.14,
+    "nose/nose-volume-decr": 0.08,
+    "eyebrows/eyebrows-trans-up": 0.16,
+    "mouth/mouth-angles-up": 0.08,
+    "mouth/mouth-lowerlip-volume-incr": 0.12,
+}
+KAVI_BUILD = {
+    "torso/measure-shoulder-dist-incr": 0.55,
+    "torso/torso-vshape-incr": 0.55,
+    "torso/measure-waist-circ-decr": 0.45,
+    "torso/torso-muscle-pectoral-incr": 0.22,
+    "torso/torso-muscle-dorsi-incr": 0.32,
+    "hip/hip-scale-horiz-decr": 0.42,
+    "buttocks/buttocks-volume-decr": 0.38,
+    "neck/measure-neck-circ-incr": 0.25,
+    "stomach/stomach-tone-incr": 0.45,
+    "breast/nipple-size-decr": 1.0,
+    "breast/nipple-point-decr": 1.0,
+    **both("arms/upperarm-shoulder-muscle-incr", 0.45),
+    **both("arms/upperarm-muscle-incr", 0.38),
+    **both("arms/lowerarm-muscle-incr", 0.34),
+    **both("legs/upperleg-muscle-incr", 0.32),
+    **both("legs/upperleg-fat-decr", 0.38),
+    **both("legs/lowerleg-muscle-incr", 0.28),
 }
 
-# Athletic V-taper: wide shoulders (~2.4 head-heights), narrow hips, martial forearms & legs
-ATHLETIC = {
-    "torso/torso-vshape-incr": 0.68,
-    "torso/torso-muscle-dorsi-incr": 0.52,
-    "torso/measure-shoulder-dist-incr": 0.40,
-    "torso/torso-muscle-pectoral-incr": 0.20,
-    "breast/nipple-size-decr": 1.00,
-    "breast/nipple-point-decr": 1.00,
-    "hip/hip-scale-horiz-decr": 0.56,
-    "buttocks/buttocks-volume-decr": 0.42,
-    "neck/measure-neck-circ-incr": 0.28,
-    "stomach/stomach-tone-incr": 0.55,
-    **both("arms/upperarm-shoulder-muscle-incr", 0.48),
-    **both("arms/upperarm-muscle-incr", 0.44),
-    **both("arms/lowerarm-muscle-incr", 0.40),
-    **both("legs/upperleg-fat-decr", 0.45),
-    **both("legs/lowerleg-muscle-incr", 0.30),
+# ---- STORM-WARDEN / IRON-RINGER (Option A: 48yo heavy broad-shouldered Bell-Foundry Marshal)
+WARDEN_MACRO = {
+    "universal-male-old-maxmuscle-averageweight": 0.56,
+    "universal-male-old-maxmuscle-maxweight": 0.44,
+    "asian-male-old": 0.44,
+    "african-male-old": 0.24,
+    "caucasian-male-old": 0.32,
+    "proportions/male-old-maxmuscle-averageweight-idealproportions": 0.42,
+}
+WARDEN_FACE = {
+    **both("eyes/eye-scale-incr", 0.52),
+    **both("eyes/eye-height1-incr", 0.42),
+    **both("eyes/eye-height2-incr", 0.72),
+    **both("eyes/eye-height3-incr", 0.48),
+    **both("eyes/eye-eyefold-up", 0.65),
+    **both("eyes/eye-bag-decr", 0.55),
+    **both("eyes/eye-trans-out", 0.10),
+    "head/head-age-incr": 0.55,
+    "head/head-square": 0.78,
+    "head/head-rectangular": 0.36,
+    "head/head-scale-horiz-incr": 0.32,
+    "head/head-scale-depth-incr": 0.18,
+    "neck/measure-neck-circ-incr": 0.72,
+    "neck/neck-double-decr": 0.35,
+    "chin/chin-prominent-incr": 0.72,
+    "chin/chin-bones-incr": 0.94,
+    "chin/chin-width-incr": 0.80,
+    "chin/chin-height-incr": 0.22,
+    **both("cheek/cheek-bones-incr", 0.78),
+    "nose/nose-volume-incr": 0.28,
+    "nose/nose-scale-horiz-incr": 0.24,
+    "eyebrows/eyebrows-trans-down": 0.12,
+    "mouth/mouth-lowerlip-volume-incr": 0.10,
+}
+WARDEN_BUILD = {
+    "torso/measure-shoulder-dist-incr": 1.00,
+    "torso/torso-scale-horiz-incr": 0.92,
+    "torso/torso-scale-depth-incr": 0.85,
+    "torso/measure-bust-circ-incr": 0.85,
+    "torso/measure-frontchest-dist-incr": 0.78,
+    "torso/measure-waist-circ-incr": 0.52,
+    "torso/measure-hips-circ-incr": 0.40,
+    "torso/torso-muscle-pectoral-incr": 0.74,
+    "torso/torso-muscle-dorsi-incr": 0.82,
+    "breast/nipple-size-decr": 1.0,
+    "breast/nipple-point-decr": 1.0,
+    **both("arms/upperarm-shoulder-muscle-incr", 0.90),
+    **both("arms/upperarm-muscle-incr", 0.85),
+    **both("arms/lowerarm-muscle-incr", 0.75),
+    **both("legs/upperleg-muscle-incr", 0.72),
+    **both("legs/lowerleg-muscle-incr", 0.55),
 }
 
-# Facial expression morph targets (effort is a focused set jaw, never an angry villain scowl)
-EXPRESSION_UNITS = {
+# ARKit facial expression units in faceunits01 (zeroed by default in GLB!)
+UNITS = {
     "blink": ["eyeBlinkLeft", "eyeBlinkRight"],
     "effort": [
-        "browDownLeft",
-        "browDownRight",
-        "eyeSquintLeft",
-        "eyeSquintRight",
-        "mouthStretchLeft",
-        "mouthStretchRight",
-        "mouthPressLeft",
-        "mouthPressRight",
+        "browDownLeft", "browDownRight", "eyeSquintLeft", "eyeSquintRight",
+        "noseSneerLeft", "noseSneerRight", "mouthStretchLeft", "mouthStretchRight",
+        "mouthPressLeft", "mouthPressRight",
     ],
-    "smile": [
-        "mouthSmileLeft",
-        "mouthSmileRight",
-        "cheekSquintLeft",
-        "cheekSquintRight",
-        "browInnerUp",
-    ],
+    "smile": ["mouthSmileLeft", "mouthSmileRight", "cheekSquintLeft", "cheekSquintRight", "browInnerUp"],
     "awe": ["eyeWideLeft", "eyeWideRight", "browInnerUp", "jawOpen"],
 }
 
 
 def load_target(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    opener = gzip.open if path.suffix == ".gz" else open
-    with opener(path, "rt") as fh:
-        rows = [line.split() for line in fh if line.strip() and not line.startswith("#")]
+    if not path.exists():
+        print(f"WARN missing target: {path}")
+        return np.zeros(0, dtype=int), np.zeros((0, 3), dtype=float)
+    raw = gzip.open(path, "rt") if path.suffix == ".gz" else open(path)
+    rows = [line.split() for line in raw if line.strip() and not line.startswith("#")]
     if not rows:
-        print(f"WARN empty target: {path.name}")
         return np.zeros(0, dtype=int), np.zeros((0, 3), dtype=float)
     arr = np.array(rows, dtype=float)
     return arr[:, 0].astype(int), arr[:, 1:4]
 
 
-def find_chin_z(body_v: np.ndarray, joints: dict[str, np.ndarray]) -> float:
-    """Locate the true anatomical bottom of the chin (excluding throat/neck)."""
-    eye_z = float(joints["l-eye"][2])
-    eye_x = float(joints["l-eye"][0])
-    # Chin protrudes forward near eye_x along the midline, strictly above neck joint
-    chin_pts = body_v[
-        (body_v[:, 0] > eye_x + 0.005)
-        & (np.abs(body_v[:, 1]) < 0.018)
-        & (body_v[:, 2] > joints["neck"][2])
-        & (body_v[:, 2] < eye_z - 0.04)
-    ]
-    return float(chin_pts[:, 2].min())
-
-
-def load_base_and_targets(data_dir: Path, units_dir: Path):
-    verts, faces = [], []
-    with open(data_dir / "3dobjs/base.obj") as fh:
-        for line in fh:
-            parts = line.split()
-            if parts[:1] == ["v"]:
-                verts.append([float(x) for x in parts[1:4]])
-            elif parts[:1] == ["f"]:
-                faces.append([int(q.split("/")[0]) - 1 for q in parts[1:]])
-    V = np.array(verts, dtype=float)
-
-    morphs = {f"macrodetails/{k}": v for k, v in MACRO.items()}
-    morphs.update(FACE)
-    morphs.update(ATHLETIC)
-
-    for name, weight in morphs.items():
-        path = data_dir / "targets" / f"{name}.target.gz"
-        if not path.exists():
-            print(f"WARN missing target: {name}")
-            continue
-        idx, delta = load_target(path)
-        V[idx] += delta * weight
-
-    shapes = {}
-    for key, names in EXPRESSION_UNITS.items():
-        disp = np.zeros_like(V)
-        for unit_name in names:
-            path = units_dir / f"{unit_name}.target"
-            idx, delta = load_target(path)
-            scale = 0.30 if unit_name == "jawOpen" else 0.28 if unit_name.startswith("browDown") else 0.85
-            disp[idx] += delta * scale
-        shapes[key] = disp
-
-    # Convert MakeHuman (X right, Y up, Z front, decimeters) -> AMBAR (+X front, +Y left, +Z up, meters)
-    def to_ambar(arr: np.ndarray) -> np.ndarray:
-        return arr[:, [2, 0, 1]] * 0.1
-
-    groups = json.load(open(data_dir / "mesh_metadata/basemesh_vertex_groups.json"))
-
-    def group_ids(name: str) -> np.ndarray:
-        return np.concatenate([np.arange(a, b + 1) for a, b in groups[name]])
-
-    V = to_ambar(V)
-    joints = {name[6:]: V[group_ids(name)].mean(0) for name in groups if name.startswith("joint-")}
-    weights_raw = json.load(open(data_dir / "rigs/standard/weights.game_engine.json"))["weights"]
-    shapes_ambar = {k: to_ambar(d) for k, d in shapes.items()}
-    return V, faces, joints, weights_raw, shapes_ambar, group_ids
-
-
-def calibrate_proportions(V: np.ndarray, joints: dict[str, np.ndarray], shapes: dict[str, np.ndarray], body_ids: np.ndarray, target_height: float = 1.18, target_heads: float = 7.40):
-    """Apply athletic leg proportioning and exact 7.4-head skull calibration."""
-    hip_z = float(joints["l-upper-leg"][2])
-    leg_stretch = 1.005
-
-    def stretch_legs(pts: np.ndarray) -> np.ndarray:
-        p = np.array(pts, dtype=float)
-        z = p[..., 2]
-        p[..., 2] = np.where(z < hip_z, hip_z + (z - hip_z) * leg_stretch, z)
-        return p
-
-    V = stretch_legs(V)
-    joints = {n: stretch_legs(p) for n, p in joints.items()}
-
-    # Ground and measure raw head height
-    floor_z = float(V[body_ids, 2].min())
-    V[:, 2] -= floor_z
-    for n in joints:
-        joints[n][2] -= floor_z
-
-    neck = joints["neck"].copy()
-    body_v = V[body_ids]
-    top_z = float(body_v[:, 2].max())
-    chin_z = find_chin_z(body_v, joints)
-    raw_height = top_z
-    raw_head_h = top_z - chin_z
-    desired_head_h = raw_height / target_heads
-    head_scale = float(np.clip(desired_head_h / raw_head_h, 0.85, 1.06))
-
-    def scale_head_smooth(pts: np.ndarray) -> np.ndarray:
-        p = np.array(pts, dtype=float)
-        z = p[..., 2]
-        t = np.clip((z - neck[2] - 0.015) / 0.040, 0.0, 1.0)[..., None]
-        t = t * t * (3.0 - 2.0 * t)
-        return p + (p - neck) * t * (head_scale - 1.0)
-
-    V = scale_head_smooth(V)
-    joints = {n: scale_head_smooth(p) for n, p in joints.items()}
-
-    # Final uniform normalization so standing height = target_height with feet at z = 0.0
-    z_min = float(V[body_ids, 2].min())
-    z_max = float(V[body_ids, 2].max())
-    norm_scale = target_height / (z_max - z_min)
-    V[:, 2] -= z_min
-    V *= norm_scale
-    for n in joints:
-        joints[n][2] -= z_min
-        joints[n] *= norm_scale
-
-    shapes_out = {n: d * (norm_scale * head_scale) for n, d in shapes.items()}
-    return V, joints, shapes_out, head_scale
-
-
-def print_anthropometrics(V: np.ndarray, W: np.ndarray, bone_names: list[str], joints: dict[str, np.ndarray], body_ids: np.ndarray) -> None:
-    bv = V[body_ids]
-    bw = W[body_ids]
-    H = float(bv[:, 2].max() - bv[:, 2].min())
-    eye_z = float(joints["l-eye"][2])
-    top_z = float(bv[:, 2].max())
-    chin_z = find_chin_z(bv, joints)
-    head_crown_chin = top_z - chin_z
-    head_eye_chin = 2.0 * (eye_z - chin_z)
-
-    # Outer deltoid shoulder breadth right at shoulder joint height (above upperarm slope)
-    sh_z = float(joints["l-shoulder"][2])
-    sh_pts = bv[(bv[:, 2] >= sh_z + 0.005) & (bv[:, 2] <= sh_z + 0.032)]
-    sh_w = float(np.ptp(sh_pts[:, 1]))
-    hip_z = float(joints["l-upper-leg"][2])
-    hip_pts = bv[(np.abs(bv[:, 2] - hip_z) < 0.025) & (np.abs(bv[:, 1]) < 0.16)]
-    hip_w = float(np.ptp(hip_pts[:, 1]))
-
-    hand_cols = [
-        i
-        for i, b in enumerate(bone_names)
-        if b.endswith("_l") and b.split("_")[0] in ("hand", "thumb", "index", "middle", "ring", "pinky")
-    ]
-    hand_pts = bv[bw[:, hand_cols].sum(1) > 0.5]
-    hand_len = float(np.linalg.norm(hand_pts - joints["l-hand"], axis=1).max())
-
-    print("=== KAVI ANTHROPOMETRIC VERIFICATION ===")
-    print(f"  Standing height      : {H:.4f} (z: {bv[:,2].min():.4f} .. {top_z:.4f})")
-    print(f"  Chin z / Eye z       : {chin_z:.4f} / {eye_z:.4f}")
-    print(f"  Head crown-to-chin   : {head_crown_chin:.4f} -> {H / head_crown_chin:.2f} heads (target 7.40)")
-    print(f"  Head 2*(eye-to-chin) : {head_eye_chin:.4f} -> {H / head_eye_chin:.2f} heads")
-    print(f"  Deltoid breadth      : {sh_w:.4f} ({sh_w / head_crown_chin:.2f} head-heights, target ~2.4)")
-    print(f"  Hip outer breadth    : {hip_w:.4f} (shoulder/hip ratio {sh_w / hip_w:.2f})")
-    print(f"  Hip joint share      : {hip_z / H * 100:.1f}% of height")
-    print(f"  Hand length          : {hand_len:.4f} ({hand_len / H * 100:.2f}% of height, target ~10.5%)")
-    for name in ("l-shoulder", "l-elbow", "l-hand", "l-upper-leg", "l-knee", "l-ankle", "neck", "head", "head-2", "l-eye", "mouth"):
-        print(f"  joint {name:12s}: {joints[name].round(4)}")
-
-
 def main() -> None:
-    if len(sys.argv) != 4:
-        raise SystemExit("Usage: build_body.py MPFB2_DIR FACEUNITS_DIR OUT.npz")
-    mpfb2_dir, units_dir, out_path = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mpfb2_dir")
+    ap.add_argument("faceunits_dir")
+    ap.add_argument("out_npz")
+    ap.add_argument("--variant", choices=("kavi", "warden"), default="kavi")
+    args = ap.parse_args()
+
+    mpfb = Path(args.mpfb2_dir)
+    units_dir = Path(args.faceunits_dir)
+    out_path = Path(args.out_npz)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    V, F, joints, weights_raw, shapes, group_ids = load_base_and_targets(mpfb2_dir, units_dir)
-    body_ids = group_ids("body")
-    V, joints, shapes, head_scale = calibrate_proportions(V, joints, shapes, body_ids, target_height=1.18, target_heads=7.40)
-    print(f"Head calibration scale applied above neck: {head_scale:.4f}")
+    is_warden = args.variant == "warden"
+    macro_t = WARDEN_MACRO if is_warden else KAVI_MACRO
+    face_t = WARDEN_FACE if is_warden else KAVI_FACE
+    build_t = WARDEN_BUILD if is_warden else KAVI_BUILD
+    target_height = 1.2400 if is_warden else 1.1800
+    target_heads = 7.15 if is_warden else 7.40
+    leg_elong = 1.03 if is_warden else 1.06
 
-    bone_names = sorted(weights_raw)
-    W = np.zeros((len(V), len(bone_names)), dtype=np.float32)
-    for col, name in enumerate(bone_names):
-        for vi, weight in weights_raw[name]:
-            W[int(vi), col] = weight
+    V_list, F_list = [], []
+    for line in open(mpfb / "3dobjs/base.obj"):
+        p = line.split()
+        if p[:1] == ["v"]:
+            V_list.append([float(x) for x in p[1:4]])
+        elif p[:1] == ["f"]:
+            F_list.append([int(q.split("/")[0]) - 1 for q in p[1:]])
+    V = np.array(V_list, dtype=float)
 
-    # Fine-tune hand length to ~10.5% of standing height (avoiding oversized hands)
-    H = float(V[body_ids, 2].max() - V[body_ids, 2].min())
-    for side in ("l", "r"):
-        cols = [
-            i
-            for i, b in enumerate(bone_names)
-            if b.endswith(f"_{side}") and b.split("_")[0] in ("hand", "thumb", "index", "middle", "ring", "pinky")
-        ]
-        mask = W[:, cols].sum(1)
-        wrist = joints[f"{side}-hand"]
-        hand_pts = V[body_ids][W[body_ids][:, cols].sum(1) > 0.5]
-        cur_len = float(np.linalg.norm(hand_pts - wrist, axis=1).max())
-        target_len = H * 0.105
-        hand_grow = (target_len / cur_len) - 1.0
-        V = V + (V - wrist) * (hand_grow * mask[:, None])
-        for jname, jpos in joints.items():
-            if jname.startswith(f"{side}-finger-"):
-                joints[jname] = wrist + (jpos - wrist) * (1.0 + hand_grow)
+    for rel, w in {**{f"macrodetails/{k}": v for k, v in macro_t.items()}, **face_t, **build_t}.items():
+        if not w:
+            continue
+        p = mpfb / "targets" / f"{rel}.target.gz"
+        idx, delta = load_target(p)
+        if len(idx):
+            V[idx] += delta * w
 
-    print_anthropometrics(V, W, bone_names, joints, body_ids)
+    shapes = {}
+    for sname, unames in UNITS.items():
+        D = np.zeros_like(V)
+        for un in unames:
+            idx, delta = load_target(units_dir / f"{un}.target")
+            wt = 0.35 if un == "jawOpen" else 0.35 if un.startswith("browDown") else 0.50 if un.startswith("noseSneer") else 1.0
+            if len(idx):
+                D[idx] += delta * wt
+        shapes[sname] = D
+
+    # Convert MakeHuman (+Z fwd, +X left, +Y up, decimetres) -> AMBAR (+X fwd, +Y left, +Z up, metres)
+    turn = lambda a: a[:, [2, 0, 1]] * 0.1  # noqa: E731
+    V = turn(V)
+    shapes = {k: turn(d) for k, d in shapes.items()}
+
+    vgroups = json.loads((mpfb / "mesh_metadata/basemesh_vertex_groups.json").read_text())
+    ids = lambda n: np.concatenate([np.arange(a, b + 1) for a, b in vgroups[n]])  # noqa: E731
+    J_pre = {n[6:]: V[ids(n)].mean(0) for n in vgroups if n.startswith("joint-")}
+    body_ids = ids("body")
+
+    # Proportions: elongate legs gently below hip, ground feet at z=0, normalize to target_height
+    hip_z = float(J_pre["l-upper-leg"][2])
+    floor_z = float(V[body_ids, 2].min())
+    V[:, 2] = np.where(V[:, 2] < hip_z, hip_z + (V[:, 2] - hip_z) * leg_elong, V[:, 2])
+    V[:, 2] -= hip_z + (floor_z - hip_z) * leg_elong
+    base_scale = target_height / float(V[body_ids, 2].max())
+    V *= base_scale
+    shapes = {k: d * base_scale for k, d in shapes.items()}
+
+    # Reinforce Storm-Warden Option A's heavy barrel-chest & broad shoulders (~1.22x Kavi breadth!)
+    if is_warden:
+        J_mid = {n[6:]: V[ids(n)].mean(0) for n in vgroups if n.startswith("joint-")}
+        nk_z = float(J_mid["neck"][2])
+        hp_z = float(J_mid["l-upper-leg"][2])
+        t_up = np.clip((V[:, 2] - hp_z) / max(1e-4, nk_z - hp_z), 0.0, 1.0)
+        t_up = t_up * t_up * (3.0 - 2.0 * t_up)
+        fade_neck = np.clip((nk_z + 0.015 - V[:, 2]) / 0.048, 0.0, 1.0)
+        broad_w = t_up * fade_neck
+        V[:, 1] *= 1.0 + 0.12 * broad_w
+        V[:, 0] *= 1.0 + 0.11 * broad_w
+
+    # Calibrate crown-to-chin head height smoothly above neck
+    J_mid = {n[6:]: V[ids(n)].mean(0) for n in vgroups if n.startswith("joint-")}
+    neck = J_mid["neck"].copy()
+    bv = V[body_ids]
+    chin_pts = bv[(bv[:, 0] > 0.055) & (np.abs(bv[:, 1]) < 0.025) & (bv[:, 2] > neck[2] - 0.01) & (bv[:, 2] < J_mid["l-eye"][2] - 0.04)]
+    chin_z = float(chin_pts[:, 2].min())
+    head_h = float(bv[:, 2].max()) - chin_z
+    desired_head_h = target_height / target_heads
+    head_scale = desired_head_h / head_h
+
+    if abs(head_scale - 1.0) > 0.005:
+        w_h = np.clip((V[:, 2] - (neck[2] - 0.015)) / 0.035, 0.0, 1.0)
+        w_h = w_h * w_h * (3.0 - 2.0 * w_h)
+        V = V + (V - neck[None]) * (head_scale - 1.0) * w_h[:, None]
+        V[:, 2] -= float(V[body_ids, 2].min())
+        s2 = target_height / float(V[body_ids, 2].max())
+        V *= s2
+        shapes = {k: d * (head_scale * s2) for k, d in shapes.items()}
+        print(f"[{args.variant}] Head calibration scale applied above neck: {head_scale:.4f}")
+
+    # Load game-engine skin weights & compute final joint centers
+    w_raw = json.loads((mpfb / "rigs/standard/weights.game_engine.json").read_text())["weights"]
+    names = sorted(w_raw)
+    W = np.zeros((len(V), len(names)), dtype=np.float32)
+    for col, bname in enumerate(names):
+        for vi, wt in w_raw[bname]:
+            W[int(vi), col] = wt
+    W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
+
+    J = {n[6:]: V[ids(n)].mean(0) for n in vgroups if n.startswith("joint-")}
+
+    # Anthropometric report
+    bv = V[body_ids]
+    top_z = float(bv[:, 2].max())
+    eye_z = float(J["l-eye"][2])
+    chin_pts = bv[(bv[:, 0] > 0.055) & (np.abs(bv[:, 1]) < 0.025) & (bv[:, 2] > J["neck"][2] - 0.01) & (bv[:, 2] < eye_z - 0.04)]
+    chin_z = float(chin_pts[:, 2].min())
+    head_h = top_z - chin_z
+    sh_z = float(J["l-shoulder"][2])
+    sh_pts = bv[(bv[:, 2] > sh_z + 0.005) & (bv[:, 2] < sh_z + 0.035)]
+    shoulder_w = float(sh_pts[:, 1].max() - sh_pts[:, 1].min())
+    hip_z_f = float(J["l-upper-leg"][2])
+    hip_pts = bv[(bv[:, 2] > hip_z_f - 0.02) & (bv[:, 2] < hip_z_f + 0.02) & (np.abs(bv[:, 1]) < 0.25)]
+    hip_w = float(hip_pts[:, 1].max() - hip_pts[:, 1].min())
+    hand_cols = [i for i, b in enumerate(names) if b.endswith("_l") and b.split("_")[0] in ("hand", "thumb", "index", "middle", "ring", "pinky")]
+    hand_pts = V[W[:, hand_cols].sum(1) > 0.5]
+    hand_len = float(np.linalg.norm(hand_pts - J["l-hand"], axis=1).max())
+
+    print(f"=== {args.variant.upper()} ANTHROPOMETRIC VERIFICATION ===")
+    print(f"  Standing height      : {top_z:.4f} (z: {bv[:,2].min():.4f} .. {top_z:.4f})")
+    print(f"  Chin z / Eye z       : {chin_z:.4f} / {eye_z:.4f}")
+    print(f"  Head crown-to-chin   : {head_h:.4f} -> {top_z / head_h:.2f} heads (target {target_heads:.2f})")
+    print(f"  Deltoid breadth      : {shoulder_w:.4f} (shoulder joint span = {2*J['l-shoulder'][1]:.4f})")
+    print(f"  Hip outer breadth    : {hip_w:.4f} (shoulder/hip ratio {shoulder_w / hip_w:.2f})")
+    print(f"  Hip joint share      : {100 * hip_z_f / top_z:.1f}% of height")
+    print(f"  Hand length          : {hand_len:.4f} ({100 * hand_len / top_z:.2f}% of height)")
 
     keep = {
         "body": body_ids,
-        "eyeL": group_ids("helper-l-eye"),
-        "eyeR": group_ids("helper-r-eye"),
-        "lash": np.concatenate([group_ids(f"helper-{s}-eyelashes-{k}") for s in "lr" for k in (1, 2)]),
-        "teeth": group_ids("helper-upper-teeth"),
+        "eyeL": ids("helper-l-eye"),
+        "eyeR": ids("helper-r-eye"),
+        "lash": np.concatenate([ids(f"helper-{s}-eyelashes-{k}") for s in "lr" for k in (1, 2)]),
+        "teeth": ids("helper-upper-teeth"),
     }
     out = {}
     for key, idx in keep.items():
         remap = -np.ones(len(V), dtype=int)
         remap[idx] = np.arange(len(idx))
-        quads = [[remap[a] for a in face] for face in F if all(remap[a] >= 0 for a in face)]
-        tris = [
-            t
-            for q in quads
-            for t in ([q[:3]] if len(q) == 3 else [[q[0], q[1], q[2]], [q[0], q[2], q[3]]])
-        ]
-        out[f"{key}_v"] = V[idx]
+        kept_f = [[remap[a] for a in face] for face in F_list if all(remap[a] >= 0 for a in face)]
+        tris = [t for f in kept_f for t in ([f[:3]] if len(f) == 3 else [[f[0], f[1], f[2]], [f[0], f[2], f[3]]])]
+        out[f"{key}_v"] = V[idx].astype(np.float32)
         out[f"{key}_f"] = np.array(tris, dtype=np.int32)
-        out[f"{key}_w"] = W[idx]
-        for sname, disp in shapes.items():
-            out[f"{key}_{sname}"] = disp[idx].astype(np.float32)
+        out[f"{key}_w"] = W[idx].astype(np.float32)
+        for sname, delta in shapes.items():
+            out[f"{key}_{sname}"] = delta[idx].astype(np.float32)
 
     np.savez_compressed(
         out_path,
-        bones=bone_names,
-        joints=list(joints.keys()),
-        joint_at=np.array(list(joints.values()), dtype=float),
+        bones=np.array(names),
+        joints=np.array(list(J.keys())),
+        joint_at=np.array(list(J.values()), dtype=np.float32),
         **out,
     )
     print(f"Saved {out_path} ({out_path.stat().st_size:,} bytes)")

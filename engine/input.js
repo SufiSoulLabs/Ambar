@@ -134,6 +134,33 @@ const TOUCH_CSS = `
 }
 `;
 
+const DESKTOP_LABELS = Object.freeze({
+  move: 'WASD',
+  jump: 'Space',
+  strike: 'Left Click / J',
+  deflect: 'Right Click / K',
+  action: 'E',
+  skip: 'Space',
+  pause: 'Esc',
+});
+
+const TOUCH_LABELS = Object.freeze({
+  move: 'Left Stick',
+  jump: 'JUMP',
+  strike: 'HIT',
+  deflect: 'PARRY',
+  action: 'ACT',
+  skip: 'Tap',
+  pause: 'Menu',
+});
+
+function detectInitialTouch() {
+  return Boolean(
+    globalThis.matchMedia?.('(pointer: coarse)')?.matches ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0),
+  );
+}
+
 export function makeInput({
   area,
   keys = {},
@@ -142,15 +169,22 @@ export function makeInput({
   capture = true,
   bufferMs = 250,
   speed = { mouse: 0.0026, touch: 0.0062 },
-  touch = globalThis.matchMedia?.('(pointer: coarse)')?.matches ?? false,
+  touch = detectInitialTouch(),
 }) {
   const keyMap = { ...DEFAULT_KEYS, ...keys };
+  const touchLabelMap = { ...TOUCH_LABELS };
+  for (const btn of buttons) {
+    if (btn?.id && btn?.label) touchLabelMap[btn.id] = btn.label;
+  }
+
   const held = Object.create(null);
   const hit = Object.create(null);
   const stick = { x: 0, y: 0 };
   const moveOut = { x: 0, y: 0 };
 
   let on = true;
+  let isTouch = Boolean(touch);
+  let lastTouchMs = 0;
   let drag = false;
   let lockStamp = 0;
   let leftTouch = null;
@@ -160,6 +194,17 @@ export function makeInput({
   let knobEl = null;
   let styleEl = null;
   const buttonEls = new Map();
+
+  function markTouch() {
+    isTouch = true;
+    lastTouchMs = performance.now();
+  }
+
+  function markDesktop() {
+    if (performance.now() - lastTouchMs > 500) {
+      isTouch = false;
+    }
+  }
 
   function updateKnob() {
     if (knobEl) {
@@ -199,6 +244,7 @@ export function makeInput({
   }
 
   const onKeyDown = (e) => {
+    markDesktop();
     const action = keyMap[e.code];
     if (!on || !action || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
@@ -210,6 +256,15 @@ export function makeInput({
     if (action) lift(action);
   };
 
+  const onGlobalPointerDown = (e) => {
+    if (e.pointerType === 'touch') markTouch();
+    else if (e.pointerType === 'mouse' || e.pointerType === 'pen') markDesktop();
+  };
+
+  const onGlobalTouchStart = () => {
+    markTouch();
+  };
+
   const onVisibility = () => {
     if (document.hidden) clear();
   };
@@ -219,7 +274,8 @@ export function makeInput({
   };
 
   const onMouseDown = (e) => {
-    if (!on || touch) return;
+    markDesktop();
+    if (!on || isTouch) return;
     if (capture && document.pointerLockElement !== area) {
       try {
         area.requestPointerLock?.()?.catch?.(() => {});
@@ -258,6 +314,7 @@ export function makeInput({
   };
 
   const onTouchStart = (e) => {
+    markTouch();
     e.preventDefault();
     if (!on) return;
     const splitX = (globalThis.innerWidth || 1) * 0.45;
@@ -272,6 +329,7 @@ export function makeInput({
   };
 
   const onTouchMove = (e) => {
+    markTouch();
     e.preventDefault();
     for (const t of e.changedTouches) {
       if (leftTouch && leftTouch.id === t.identifier) {
@@ -306,6 +364,8 @@ export function makeInput({
 
   addEventListener('keydown', onKeyDown);
   addEventListener('keyup', onKeyUp);
+  addEventListener('pointerdown', onGlobalPointerDown, { passive: true });
+  addEventListener('touchstart', onGlobalTouchStart, { passive: true });
   addEventListener('blur', clear);
   addEventListener('mouseup', onMouseUp);
   addEventListener('mousemove', onMouseMove);
@@ -341,6 +401,7 @@ export function makeInput({
       buttonEls.set(btn.id, el);
 
       el.addEventListener('pointerdown', (e) => {
+        markTouch();
         e.preventDefault();
         if (!on) return;
         try {
@@ -365,6 +426,17 @@ export function makeInput({
   return {
     held,
     touch,
+
+    // Live device mode (updates dynamically between touch and keyboard/mouse).
+    get isTouch() {
+      return isTouch;
+    },
+
+    // Device-aware control label ('WASD'/'Left Stick', 'E'/'ACT', 'Right Click / K'/'PARRY', etc.).
+    label(action) {
+      const table = isTouch ? touchLabelMap : DESKTOP_LABELS;
+      return table[action] || String(action || '');
+    },
 
     get on() {
       return on;
@@ -417,6 +489,8 @@ export function makeInput({
       clear();
       removeEventListener('keydown', onKeyDown);
       removeEventListener('keyup', onKeyUp);
+      removeEventListener('pointerdown', onGlobalPointerDown);
+      removeEventListener('touchstart', onGlobalTouchStart);
       removeEventListener('blur', clear);
       removeEventListener('mouseup', onMouseUp);
       removeEventListener('mousemove', onMouseMove);
