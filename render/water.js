@@ -535,6 +535,28 @@ export function makeWater(gl, scene, look, basins = DEFAULT_BASINS) {
         hideList[i].visible = false;
       }
 
+      if (!water._mirSkipScanned) {
+        water._mirSkipScanned = true;
+        water._mirSkip = [];
+        activeScene.traverse((obj) => {
+          if (
+            obj &&
+            (obj.name === 'ambar-wind-chimes' ||
+              obj.name === 'ambar-makara-runoff' ||
+              obj.name === 'ambar-mirror-blossoms')
+          ) {
+            water._mirSkip.push(obj);
+          }
+        });
+      }
+      const mirSkip = water._mirSkip;
+      const savedSkip = water._mirSkipVis || (water._mirSkipVis = []);
+      savedSkip.length = mirSkip.length;
+      for (let i = 0; i < mirSkip.length; i++) {
+        savedSkip[i] = mirSkip[i].visible;
+        mirSkip[i].visible = false;
+      }
+
       if (actorSwapFn) actorSwapFn(true);
 
       _savedEye.copy(look.uniforms.uEye.value);
@@ -553,6 +575,9 @@ export function makeWater(gl, scene, look, basins = DEFAULT_BASINS) {
 
       if (actorSwapFn) actorSwapFn(false);
 
+      for (let i = 0; i < mirSkip.length; i++) {
+        mirSkip[i].visible = savedSkip[i];
+      }
       for (let i = 0; i < hideList.length; i++) {
         hideList[i].visible = savedHideVis[i];
       }

@@ -171,6 +171,7 @@ uniform vec3 uQuietSlate;
 uniform float uFogDensity;
 uniform float uKeyFill;
 uniform float uInMirror;
+uniform float uBellAside;
 
 uniform highp sampler2D uSh;
 uniform mat4 uShM;
@@ -243,7 +244,7 @@ float sunlit(vec3 w, vec3 n) {
   return smoothstep(0.30, 0.70, lit);
 }
 
-// Background-quietening aura directly behind Kavi (1.2-3.3 m radius, behind only).
+// Background-quietening aura directly behind Kavi (1.2-3.4 m radius, behind only).
 float quiet(vec3 w) {
   if (uInMirror > 0.5 || uHeroPos.y < -500.0) return 0.0;
   vec3 heroMid = uHeroPos + vec3(0.0, 1.05, 0.0);
@@ -254,8 +255,8 @@ float quiet(vec3 w) {
   float t = dot(d, a) / max(l * l, 0.01);
   if (t <= 0.0) return 0.0;
   float lateral = length(d / t - a);
-  float radial = 1.0 - smoothstep(1.2, 3.3, lateral);
-  float behind = smoothstep(l + 1.0, l + 7.0, r);
+  float radial = 1.0 - smoothstep(1.2, 3.4, lateral);
+  float behind = smoothstep(l + 0.8, l + 4.5, r);
   return radial * behind;
 }
 
@@ -538,8 +539,21 @@ class AmortizedShadowMap {
     this.savedVis = [];
     this.sliceBatch = [];
     this.slicePerFrame = 1;
+    this.sliceBudget = 1;
     this.firstSlice = true;
     this.inProgress = false;
+  }
+
+  casterWeight(m) {
+    const geo = m && m.geometry;
+    const verts = geo
+      ? geo.index
+        ? geo.index.count
+        : geo.attributes && geo.attributes.position
+          ? geo.attributes.position.count
+          : 0
+      : 0;
+    return 4000 + (m && m.count ? m.count : 1) * verts;
   }
 
   register(obj) {
@@ -576,6 +590,7 @@ class AmortizedShadowMap {
     this.frustum.setFromProjectionMatrix(this.pendingMatrix);
 
     this.queue.length = 0;
+    let totalWeight = 0;
     for (let i = 0; i < this.casters.length; i++) {
       const m = this.casters[i];
       if (!m.visible) continue;
@@ -583,6 +598,7 @@ class AmortizedShadowMap {
         if (!this.frustum.intersectsObject(m)) continue;
       }
       this.queue.push(m);
+      totalWeight += this.casterWeight(m);
     }
 
     if (this.queue.length === 0) {
@@ -591,11 +607,12 @@ class AmortizedShadowMap {
       return;
     }
 
+    // Sort ascending so queue.pop() processes heaviest casters first and packs lighter ones within budget.
+    this.queue.sort((a, b) => this.casterWeight(a) - this.casterWeight(b));
     this.firstSlice = true;
     this.inProgress = true;
-    this.slicePerFrame = immediate
-      ? this.queue.length
-      : Math.max(1, Math.ceil(this.queue.length / 9));
+    this.slicePerFrame = immediate ? this.queue.length : Math.max(1, Math.ceil(this.queue.length / 9));
+    this.sliceBudget = immediate ? Infinity : Math.max(1, Math.ceil(totalWeight / 9));
   }
 
   tick(gl, scene, center, sunDir, forceImmediate = false) {
@@ -624,9 +641,13 @@ class AmortizedShadowMap {
     }
 
     let drawn = 0;
+    let sliceCost = 0;
     this.sliceBatch.length = 0;
-    while (this.queue.length > 0 && drawn < this.slicePerFrame) {
-      const m = this.queue.pop();
+    while (this.queue.length > 0) {
+      const m = this.queue[this.queue.length - 1];
+      const w = this.casterWeight(m);
+      if (drawn > 0 && sliceCost + w > this.sliceBudget) break;
+      this.queue.pop();
       let cur = m;
       while (cur && cur !== scene) {
         if (!cur.visible) {
@@ -635,6 +656,7 @@ class AmortizedShadowMap {
         }
         cur = cur.parent;
       }
+      sliceCost += w;
       drawn++;
     }
 
@@ -797,6 +819,7 @@ class FinishPipeline {
         uniform float uTime;
         uniform vec2 uHeroScreen;
         uniform float uHeroDepth;
+        uniform float uCrisp;
 
         const vec3 CONTOUR_INK = vec3(0.0091, 0.0144, 0.0319);
         const vec3 SNAP_INK = vec3(0.0044, 0.0052, 0.0091);
@@ -848,6 +871,20 @@ class FinishPipeline {
 
         void main() {
           vec3 col = texture2D(tScene, vUv).rgb;
+          if (uCrisp > 0.01) {
+            vec2 px = uTexel;
+            vec3 cL = texture2D(tScene, vUv - vec2(px.x, 0.0)).rgb;
+            vec3 cR = texture2D(tScene, vUv + vec2(px.x, 0.0)).rgb;
+            vec3 cD = texture2D(tScene, vUv - vec2(0.0, px.y)).rgb;
+            vec3 cU = texture2D(tScene, vUv + vec2(0.0, px.y)).rgb;
+            vec3 lo = min(col, min(min(cL, cR), min(cD, cU)));
+            vec3 hi = max(col, max(max(cL, cR), max(cD, cU)));
+            vec3 avg = (cL + cR + cD + cU) * 0.25;
+            float lLo = dot(lo, vec3(0.2126, 0.7152, 0.0722));
+            float lHi = dot(hi, vec3(0.2126, 0.7152, 0.0722));
+            float mask = 1.0 - smoothstep(0.10, 0.38, lHi - lLo);
+            col = clamp(col + (col - avg) * (uCrisp * mask), lo, hi);
+          }
           float zc = linearDepth(vUv);
 
           // Depth + reconstructed-normal Sobel ink contour (fading cleanly 45 -> 160 m).
@@ -964,6 +1001,7 @@ class FinishPipeline {
         uTime: uniforms.uTime,
         uHeroScreen: { value: new THREE.Vector2(0.5, 0.5) },
         uHeroDepth: { value: 0.0 },
+        uCrisp: uniforms.uCrisp,
       },
     );
 
@@ -1103,6 +1141,8 @@ export function makeLook(gl, scene, cam, opts = {}) {
     uRainOpacity: { value: 0.85 },
     uRainSlant: { value: 14 * DEG2RAD },
     uInMirror: { value: 0 },
+    uBellAside: { value: 1.0 },
+    uCrisp: { value: 0.0 },
 
     uSh: { value: null },
     uShM: { value: new THREE.Matrix4() },
@@ -1282,6 +1322,42 @@ export function makeLook(gl, scene, cam, opts = {}) {
           vec3 midBand = mix(uStoneMid, uFloorSlab, floorMix);
           vec3 shdBand = mix(uStoneShadow, uStoneShadow * 0.92, floorMix);
 
+          // Zero-draw painted Rajasthani flagstone joints + subtle S1 court medallion (<= 8% contrast).
+          float floorFlag = 0.0;
+          if (uIsFloor > 0.5) {
+            float fwXZ = max(length(fwidth(vW.xz)), 1e-4);
+            float slabKeep = (1.0 - smoothstep(0.08, 0.36, fwXZ)) * (1.0 - q * 0.65);
+            vec2 fgUv = vec2(vW.x * 0.42, vW.z * 0.34);
+            vec2 fgId = floor(fgUv);
+            fgUv.x += mod(fgId.y, 2.0) * 0.48;
+            fgId = floor(fgUv);
+            vec2 fgF = fract(fgUv);
+            float edge = min(min(fgF.x, 1.0 - fgF.x), min(fgF.y, 1.0 - fgF.y));
+            float jw = max(0.024, fwXZ * 0.28);
+            float joint = (1.0 - smoothstep(0.0, jw, edge)) * slabKeep;
+            float tileTone = (hash21(fgId) - 0.5) * 0.05 * slabKeep;
+            litBand *= 1.0 + tileTone;
+            midBand *= 1.0 + tileTone * 0.85;
+            floorFlag = joint * 0.065;
+
+            if (abs(vW.y - 4.0) < 0.8) {
+              vec2 mc = vW.xz - vec2(0.0, -26.0);
+              float mr = length(mc);
+              if (mr <= 9.5) {
+                float mw = max(fwXZ * 1.35, 0.065);
+                float ringA = 1.0 - smoothstep(0.0, mw, abs(mr - 9.0));
+                float ringB = 1.0 - smoothstep(0.0, mw, abs(mr - 6.1));
+                float ringC = 1.0 - smoothstep(0.0, mw, abs(mr - 2.6));
+                float ang = atan(mc.y, mc.x);
+                float spokeDist = abs(sin(ang * 4.0)) * mr;
+                float spokes = (1.0 - smoothstep(0.0, mw * 1.15, spokeDist)) *
+                               step(2.6, mr) * (1.0 - smoothstep(8.9, 9.1, mr));
+                float med = clamp(ringA + ringB + ringC + spokes * 0.72, 0.0, 1.0) * slabKeep;
+                floorFlag = max(floorFlag, med * 0.075);
+              }
+            }
+          }
+
           // Apply subtle per-piece linear modulation while preserving cool B_lin > R_lin shadow!
           vec3 matTint = uTint * mix(vec3(0.84), vec3(1.14), clamp(vCol, 0.0, 1.0));
           litBand *= matTint * (1.0 + macro + grain + reliefTint);
@@ -1298,8 +1374,11 @@ export function makeLook(gl, scene, cam, opts = {}) {
             col = mix(col, uStoneLit * 0.85, edgeGlow * (1.0 - q * 0.7));
           }
 
-          // Subtle mortar groove darkening (cool indigo, never muddy black).
+          // Subtle mortar groove darkening + calm painted flagstones (cool indigo, never muddy black).
           col = mix(col, mix(uStoneShadow * 0.75, INK_LIN, 0.35), mortar * 0.24);
+          if (floorFlag > 0.001) {
+            col = mix(col, mix(uStoneShadow * 0.78, INK_LIN, 0.28), floorFlag);
+          }
 
           // Directional Moebius pen hatching strictly on shadow faces.
           float shadowAmount = 1.0 - smoothstep(0.24, 0.38, lit);
@@ -1323,7 +1402,12 @@ export function makeLook(gl, scene, cam, opts = {}) {
           // Wet monsoon rain sheen on upward-facing stone slabs (horizon-bent, never black).
           if (N.y > 0.55 && uWet > 0.05) {
             float puddleNoise = noise2(vW.xz * 0.16) * 0.65 + noise2(vW.xz * 0.48) * 0.35;
-            float wetPatch = smoothstep(0.42, 0.76, puddleNoise) * uWet * (1.0 - q * 0.5);
+            float rimDamp = uIsFloor * smoothstep(4.5, 11.5, abs(vW.x)) * (1.0 - uWeather * 0.7);
+            float wetPatch = clamp(
+              smoothstep(0.42, 0.76, puddleNoise) * uWet * (1.0 - q * 0.5) + rimDamp * 0.24 * uWet,
+              0.0,
+              1.0
+            );
             vec3 refDir = reflect(-V, N);
             refDir.y = abs(refDir.y) * 0.35 + 0.12;
             vec3 skyRef = evalSky(refDir, false);
@@ -1567,6 +1651,7 @@ export function makeLook(gl, scene, cam, opts = {}) {
         varying vec2 vUv;
 
         void main() {
+          if (uBellAside > 0.5) aside(vW);
           vec3 N = normalize(vN);
           if (!gl_FrontFacing) N = -N;
           vec3 V = normalize(uEye - vW);
@@ -1862,6 +1947,15 @@ export function makeLook(gl, scene, cam, opts = {}) {
 
     setReducedMotion(enabled) {
       uniforms.uReducedMotion.value = enabled ? 1 : 0;
+    },
+
+    setBellAside(on) {
+      uniforms.uBellAside.value = on ? 1.0 : 0.0;
+    },
+
+    setRenderScale(scale = 1.0) {
+      const s = Number.isFinite(scale) ? scale : 1.0;
+      uniforms.uCrisp.value = Math.min(0.85, Math.max(0.0, (1.0 - s) * 1.25));
     },
 
     setHero(pos, vel) {

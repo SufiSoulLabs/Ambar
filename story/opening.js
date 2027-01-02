@@ -5,7 +5,10 @@ import * as THREE from 'three';
 
 export const OPENING_SPAWN = [0, 24.0, 82.0];
 export const SANCTUARY1_ARRIVAL = [0, 16.0, 4.0];
-const DEFAULT_DIYA_POS = [-0.85, 24.0, 79.8];
+// Title C foreground threshold sits on Sanctuary I's South Rim overlooking monumental Chand Baori.
+const TITLE_DIYA_POS = [-0.85, 16.0, 1.8];
+// Premise C Cut 3 uses the Opening Aqueduct foreground diya before handing off into the live sprint.
+const AQUEDUCT_DIYA_POS = [-0.85, 24.0, 79.8];
 
 // Crumbling aqueduct arch trigger Z positions from DESIGN_BIBLE.md Section 2.
 const COLLAPSE_Z = [72.0, 50.0, 28.0];
@@ -35,7 +38,7 @@ export function makeOpening({
   onIntroComplete = () => {},
   onArrive = () => {},
 }) {
-  const diyaPos = new THREE.Vector3(...DEFAULT_DIYA_POS);
+  const diyaPos = new THREE.Vector3(...TITLE_DIYA_POS);
   const titleCamPos = new THREE.Vector3();
   const titleLookAt = new THREE.Vector3();
   const introCamPos = new THREE.Vector3();
@@ -58,29 +61,28 @@ export function makeOpening({
   let rescueTimer = 0;
   const collapsed = [false, false, false];
 
-  function resolveDiyaPos() {
-    const p = world.getDiyaPos?.();
-    if (p) {
-      if (Array.isArray(p)) diyaPos.set(p[0], p[1], p[2]);
-      else diyaPos.set(p.x, p.y, p.z);
-    } else {
-      diyaPos.set(DEFAULT_DIYA_POS[0], DEFAULT_DIYA_POS[1], DEFAULT_DIYA_POS[2]);
+  function resolveDiyaPos(forAqueduct = false) {
+    if (forAqueduct) {
+      const p = world.getDiyaPos?.();
+      if (p) {
+        if (Array.isArray(p)) diyaPos.set(p[0], p[1], p[2]);
+        else diyaPos.set(p.x, p.y, p.z);
+      } else {
+        diyaPos.set(AQUEDUCT_DIYA_POS[0], AQUEDUCT_DIYA_POS[1], AQUEDUCT_DIYA_POS[2]);
+      }
+      return diyaPos;
     }
-    return diyaPos;
+    return diyaPos.set(TITLE_DIYA_POS[0], TITLE_DIYA_POS[1], TITLE_DIYA_POS[2]);
   }
 
-  // Title C — Kneeling Diya Threshold: Kavi kneels on one knee right of the warm glowing
-  // clay diya facing 3/4 FORWARD toward the camera so his redesigned weathered face, shaggy
-  // side-braid hair, rain-shawl collar & calm eyes are unmistakable on the right, while the
-  // flooded Chand Baori stepwell valley drops away behind him beneath centered AMBAR + BEGIN.
-  function placeOnTitleThreshold() {
-    resolveDiyaPos();
+  function placeKneelingByDiya(forAqueduct = false) {
+    resolveDiyaPos(forAqueduct);
     const kx = diyaPos.x + 1.32;
     const ky = diyaPos.y;
     const kz = diyaPos.z + 0.25;
-    // yaw = Math.PI faces camera (+Z); subtracting 0.52 turns Kavi 3/4 forward toward
+    // yaw = Math.PI faces camera (+Z); subtracting 0.50 turns Kavi 3/4 forward toward
     // the camera and the warm glowing diya & cracked bronze shard on camera-left!
-    const yaw = Math.PI - 0.52;
+    const yaw = Math.PI - 0.5;
 
     hero.place?.(kx, ky, kz, yaw);
     hero.pos?.set(kx, ky, kz);
@@ -93,6 +95,14 @@ export function makeOpening({
     // Clean zero-bleed kneel_dawn pose beside the warm diya.
     hero.setClip?.('idle', { snap: true });
     hero.setClip?.('kneel_dawn', { snap: true, loop: true, rate: 0.55 });
+  }
+
+  // Title C — Kneeling Diya Threshold overlooking Monumental Chand Baori:
+  // Kavi kneels right of the glowing South Rim diya facing 3/4 FORWARD toward the camera,
+  // while Chand Baori's interlocking zig-zag steps, flooded court, Bell I arch & distant
+  // Great Bell Spire sweep across the middle/background beneath centered AMBAR + BEGIN.
+  function placeOnTitleThreshold() {
+    placeKneelingByDiya(false);
   }
 
   function placeOnAqueduct({ titlePose = false } = {}) {
@@ -113,26 +123,28 @@ export function makeOpening({
 
   function updateTitleCamera(dt, reducedMotion = false) {
     titleClock += dt;
-    resolveDiyaPos();
+    resolveDiyaPos(false);
     const swayX = reducedMotion ? 0 : Math.sin(titleClock * 0.36) * 0.08;
     const swayY = reducedMotion ? 0 : Math.cos(titleClock * 0.27) * 0.04;
     const aspect = (globalThis.innerWidth || 16) / Math.max(1, globalThis.innerHeight || 9);
 
     if (aspect < 1.0) {
-      // Portrait mobile: frame BOTH warm glowing diya (lower-left) AND full kneeling Kavi
-      // (lower-right, 100% uncropped) cleanly below centered AMBAR + BEGIN in the storm sky.
-      titleCamPos.set(diyaPos.x + 0.52 + swayX * 0.5, diyaPos.y + 1.42 + swayY, diyaPos.z + 5.15);
-      titleLookAt.set(diyaPos.x + 0.58, diyaPos.y + 1.15, diyaPos.z - 1.4);
+      // Portrait mobile: open South Rim center gap (X=-4.5..+4.5) frames glowing diya (lower-left),
+      // full uncropped kneeling Kavi (lower-right), Chand Baori zig-zag steps in the center, and
+      // clean monsoon clouds overhead behind centered AMBAR + BEGIN!
+      titleCamPos.set(diyaPos.x + 0.56 + swayX * 0.5, diyaPos.y + 1.48 + swayY, diyaPos.z + 5.1);
+      titleLookAt.set(diyaPos.x + 0.58, diyaPos.y + 0.85, diyaPos.z - 6.5);
       eye.setShot(titleCamPos, titleLookAt, 58, { snap: titleClock <= dt * 2, rate: 5 });
       return;
     }
 
-    // Desktop & landscape: intimate Title C threshold composition — warm glowing clay diya
-    // foreground-left, Kavi kneeling 3/4-forward right facing camera/diya, stepped monsoon
-    // valley behind, and open stormy indigo sky overhead framing centered AMBAR + BEGIN.
-    titleCamPos.set(diyaPos.x - 0.12 + swayX, diyaPos.y + 1.18 + swayY, diyaPos.z + 3.25);
-    titleLookAt.set(diyaPos.x + 0.65, diyaPos.y + 0.96, diyaPos.z - 3.6);
-    eye.setShot(titleCamPos, titleLookAt, 46, { snap: titleClock <= dt * 2, rate: 5 });
+    // Desktop & landscape: iconic Title C composition over monumental Chand Baori — warm diya
+    // foreground-left, Kavi kneeling 3/4-forward right, interlocking zig-zag steps & flooded
+    // stepwell court sweeping below, Bell I Arch & distant Great Bell Spire rising into the
+    // moody storm sky behind centered classical serif AMBAR + BEGIN.
+    titleCamPos.set(diyaPos.x - 0.1 + swayX, diyaPos.y + 1.32 + swayY, diyaPos.z + 3.25);
+    titleLookAt.set(diyaPos.x + 0.65, diyaPos.y + 0.25, diyaPos.z - 12.5);
+    eye.setShot(titleCamPos, titleLookAt, 48, { snap: titleClock <= dt * 2, rate: 5 });
   }
 
   // ---- Premise C ("Watchman's Cracked Bronze") ~19s Skippable Opening ----
@@ -166,7 +178,7 @@ export function makeOpening({
       }
     }
 
-    placeOnTitleThreshold();
+    placeKneelingByDiya(true);
     sound.setMood({ flowSpeed: 0, duelHeat: 0, boss: false, dawn: false });
     sound.setBed('rain_bed', 0.85);
   }
@@ -237,17 +249,17 @@ export function makeOpening({
       return;
     }
 
-    // Cut 3 (12.5 -> 19.0 s): Close 3/4 on Kavi touching father's cracked bronze beside diya,
+    // Cut 3 (12.5 -> 19.0 s): Close 3/4 on Kavi touching father's cracked bronze beside aqueduct diya,
     // then rising smoothly to face Bell I & hand off into live Opening Aqueduct!
     if (!introCut3) {
       introCut3 = true;
-      placeOnTitleThreshold();
+      placeKneelingByDiya(true);
       ui?.setCaption?.(
         'A bell cast for peace answers only a blow turned aside — never one struck in anger.',
       );
     }
 
-    resolveDiyaPos();
+    resolveDiyaPos(true);
     if (introElapsed < INTRO_CUTS.RISE_AT) {
       const k = smoothstep(INTRO_CUTS.CUT3_DIYA, INTRO_CUTS.RISE_AT, introElapsed);
       introCamPos.set(diyaPos.x - 0.15 + k * 0.25, diyaPos.y + 1.05, diyaPos.z + 2.55 - k * 0.2);

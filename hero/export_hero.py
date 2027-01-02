@@ -252,9 +252,10 @@ def compute_capsules(char, parts: dict[str, M.Piece]) -> dict[str, tuple[str, np
     """Compute bind-pose limb capsule radii identical to touch.py (+6 mm safety buffer for zero mid-frame overlap)."""
     v_parts = [parts["body"].v, parts["face"].v]
     w_parts = [parts["body"].a[:, 10 : 10 + len(M.BONES)], parts["face"].a[:, 10 : 10 + len(M.BONES)]]
-    if "warden-mask" in parts and len(parts["warden-mask"].f):
-        v_parts.append(parts["warden-mask"].v)
-        w_parts.append(parts["warden-mask"].a[:, 10 : 10 + len(M.BONES)])
+    for extra_key in ("warden-mask", "warden-regalia"):
+        if extra_key in parts and len(parts[extra_key].f):
+            v_parts.append(parts[extra_key].v)
+            w_parts.append(parts[extra_key].a[:, 10 : 10 + len(M.BONES)])
     all_v = np.concatenate(v_parts, axis=0)
     all_w = np.concatenate(w_parts, axis=0)
     dom = all_w.argmax(1)
@@ -740,7 +741,7 @@ def main() -> None:
         if clips:
             retarget_universal_lib(char, apply_fingers, lib_idx, clips, keep_names, capsules)
 
-    # 4. Skin body, face, and optional 3D `warden-mask` (BOTH COLOR_0 + TEXCOORD_0 for Phase 2 cracks!)
+    # 4. Skin body, face, optional 3D `warden-mask` (COLOR_0 + TEXCOORD_0), and boss-only `warden-regalia`!
     skin_mesh(char, "body", parts["body"], know, split_weights)
     u_face = M.face_uv(parts["face"].v, J)
     u_lash = np.tile([0.015, 0.985], (len(parts["lash"].v), 1))
@@ -749,11 +750,13 @@ def main() -> None:
     if "warden-mask" in parts and len(parts["warden-mask"].f):
         u_mask = M.face_uv(parts["warden-mask"].v, J)
         skin_mesh(char, "warden-mask", parts["warden-mask"], know, split_weights, uv=u_mask, shapes=False, keep_color=True)
+    if "warden-regalia" in parts and len(parts["warden-regalia"].f):
+        skin_mesh(char, "warden-regalia", parts["warden-regalia"], know, split_weights)
 
     # 5. Export GLB cleanly (Y-up for Three.js)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in bpy.data.objects:
-        if obj.type == "ARMATURE" or obj.name in ("body", "face", "warden-mask"):
+        if obj.type == "ARMATURE" or obj.name in ("body", "face", "warden-mask", "warden-regalia"):
             obj.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=str(out_path),

@@ -45,9 +45,9 @@ function getFineRibbonGeometry() {
 
 function createSashMaterial(look, opts) {
   const isWarden = opts.variant === 'warden';
-  const outer = opts.outerColor || (isWarden ? COLORS.wardenCloak : COLORS.kaviSaffron);
-  const lining = opts.liningColor || (isWarden ? [0.0273, 0.0437, 0.0931] : [0.85, 0.34, 0.045]);
-  const trim = opts.trimColor || (isWarden ? COLORS.wardenVerdigris : COLORS.kaviPiping);
+  const outer = opts.outerColor || (isWarden ? COLORS.wardenCloak : [0.34, 0.21, 0.11]);
+  const lining = opts.liningColor || (isWarden ? [0.0273, 0.0437, 0.0931] : [0.22, 0.13, 0.07]);
+  const trim = opts.trimColor || (isWarden ? COLORS.wardenVerdigris : [0.88, 0.42, 0.05]);
   const accent = opts.accentColor || (isWarden ? COLORS.wardenRim : COLORS.kaviIvory);
 
   return new THREE.ShaderMaterial({
@@ -219,10 +219,10 @@ const CAPSULE_SPECS = [
 
 export function makeWindSash(scene, look, opts = {}) {
   const isWarden = opts.variant === 'warden';
-  const length = opts.length ?? (isWarden ? 1.44 : 0.76);
-  const topWidth = opts.topWidth ?? (isWarden ? 0.54 : 0.13);
-  const bottomWidth = opts.bottomWidth ?? (isWarden ? 0.82 : 0.20);
-  const attachHeight = opts.attachHeight ?? (isWarden ? 1.44 : 0.98);
+  const length = opts.length ?? (isWarden ? 1.44 : 0.62);
+  const topWidth = opts.topWidth ?? (isWarden ? 0.54 : 0.14);
+  const bottomWidth = opts.bottomWidth ?? (isWarden ? 0.82 : 0.22);
+  const attachHeight = opts.attachHeight ?? (isWarden ? 1.44 : 1.40);
   const gravity = isWarden ? -24.0 : -26.5;
 
   const pos = new Float32Array(NODE_COUNT * 3);
@@ -354,20 +354,22 @@ export function makeWindSash(scene, look, opts = {}) {
       return;
     }
 
-    // Kavi's martial wind-sash: anchored cleanly at his left hip/waist sash knot
-    // outside the torso capsule so even in low combat guard it hangs cleanly above
-    // the stone floor to mid-calf with zero hem curl or floor bunching!
-    const knotX = _hip.x - _right.x * 0.16 + _back.x * 0.16;
-    const knotY = _hip.y + 0.12;
-    const knotZ = _hip.z - _right.z * 0.16 + _back.z * 0.16;
-    pinTopY = knotY + 0.04;
+    // Kavi's earth-ochre shawl-tail: anchored cleanly beneath the upper-back
+    // draped rain-shawl (off the hip so it never clashes with the split skirt).
+    const midX = (_shoulderL.x + _shoulderR.x) * 0.5;
+    const midY = (_shoulderL.y + _shoulderR.y) * 0.5 - 0.04;
+    const midZ = (_shoulderL.z + _shoulderR.z) * 0.5;
+    const knotX = (_neck.x * 0.25 + midX * 0.75) + _right.x * 0.06 + _back.x * 0.14;
+    const knotY = midY;
+    const knotZ = (_neck.z * 0.25 + midZ * 0.75) + _right.z * 0.06 + _back.z * 0.14;
+    pinTopY = knotY + 0.03;
     const halfTop = topWidth * 0.5;
 
     for (let c = 0; c < CLOTH_COLS; c++) {
       const t = c / (CLOTH_COLS - 1);
-      const span = (0.5 - t) * 2.0; // +1 inner-right -> -1 outer-left
+      const span = (0.5 - t) * 2.0; // +1 right -> -1 left
       pinCoords[c * 3 + 0] = knotX + _right.x * (span * halfTop);
-      pinCoords[c * 3 + 1] = knotY + span * 0.028;
+      pinCoords[c * 3 + 1] = knotY + span * 0.018;
       pinCoords[c * 3 + 2] = knotZ + _right.z * (span * halfTop);
     }
   }
@@ -375,7 +377,7 @@ export function makeWindSash(scene, look, opts = {}) {
   function updateCapsules(anchorPos, bones) {
     for (let i = 0; i < CAPSULE_SPECS.length; i++) {
       const [nameA, nameB, rawRad] = CAPSULE_SPECS[i];
-      // Keep torso capsule slightly tighter for Kavi's waist sash so knot never gets ejected upward.
+      // Keep torso capsule slightly tighter for Kavi's shawl-tail so it sits flush against his back.
       const rad = !isWarden && i === 0 ? 0.16 : rawRad;
       if (bones && bones[nameA] && bones[nameB]) {
         _boneA.setFromMatrixPosition(bones[nameA].matrixWorld).sub(anchorPos);
@@ -419,8 +421,8 @@ export function makeWindSash(scene, look, opts = {}) {
 
   function hangCleanly(anchorPos, backDir, bones) {
     computePins(anchorPos, backDir, bones);
-    const sideDrift = isWarden ? 0 : -0.011;
-    const backDrift = isWarden ? 0.022 : 0.016;
+    const sideDrift = isWarden ? 0 : 0.004;
+    const backDrift = isWarden ? 0.022 : 0.018;
     for (let r = 0; r < CLOTH_ROWS; r++) {
       for (let c = 0; c < CLOTH_COLS; c++) {
         const idx = (r * CLOTH_COLS + c) * 3;

@@ -313,6 +313,7 @@ let started = false;
 let mode = 'title';
 let currentSanctuary = 'opening';
 let userPaused = false;
+let qaPoseActor = null;
 let veilTimer = 0;
 let activeBellPrompt = null;
 let wardenYieldedFlag = false;
@@ -1083,11 +1084,14 @@ function stepPostBellNudge(dt, horizSpeed) {
 
 function syncSanctuaryProgression() {
   const detected = world.sanctuaryAt(hero.pos);
-  if (detected && detected !== 'opening' && detected !== currentSanctuary) {
-    // Only advance sanctuary tracker when grounded/on valid sanctuary elevation.
+  if (
+    hero.grounded &&
+    mode !== 'boss' &&
+    detected &&
+    detected !== 'opening' &&
+    detected !== currentSanctuary
+  ) {
     currentSanctuary = detected;
-    const sp = world.spawns[detected]?.pos;
-    if (sp) movement.markSafe?.(sp, 0);
     persistSafeState({ force: false, throttleMs: 1200 });
   }
 
@@ -1263,8 +1267,17 @@ function draw(dt, alpha, meta) {
     finale.update(storyDt);
   }
 
-  hero.draw(dt, alpha, meta);
-  combatSys.draw(dt, alpha);
+  // Keep hanging bells solid during bell/climax rituals and camera-clear during live play/boss.
+  look.setBellAside?.(mode !== 'bell' && mode !== 'climax');
+  look.setRenderScale?.(loopRef?.now?.sharp ?? 1);
+
+  if (qaPoseActor) {
+    hero.draw(0, 1, { frozen: true, speed: 0 });
+    combatSys.draw(0, 1);
+  } else {
+    hero.draw(dt, alpha, meta);
+    combatSys.draw(dt, alpha);
+  }
 
   // Follow camera + cinematic shot updates.
   eye.follow(hero.renderPos, hero.vel, dt);
@@ -1498,6 +1511,100 @@ window.ambar = {
       bells.syncState(actualBells, []);
       syncGatesAndShelters();
       finale.start();
+    },
+
+    pose(actor, clip = 'idle', time = 0.25, opts = {}) {
+      if (!actor) {
+        qaPoseActor = null;
+        userPaused = false;
+        for (const m of hero.getMeshes()) m.visible = true;
+        if (heroSash.mesh) heroSash.mesh.visible = true;
+        return { ok: true, paused: false };
+      }
+
+      if (!started) {
+        started = true;
+        ui.setTitleVisible(false);
+      }
+      ui.setEndingVisible(false);
+      ui.setCinema(false);
+      ui.setCaption('');
+      ui.setPrompt('');
+      input.on = false;
+      input.setTouchVisible(false);
+
+      qaPoseActor = actor;
+      userPaused = true;
+      mode = 'play';
+
+      const px = Array.isArray(opts.pos) ? opts.pos[0] : Number.isFinite(opts.x) ? opts.x : 0;
+      const py = Array.isArray(opts.pos) ? opts.pos[1] : Number.isFinite(opts.y) ? opts.y : 56.0;
+      const pz = Array.isArray(opts.pos) ? opts.pos[2] : Number.isFinite(opts.z) ? opts.z : -424.0;
+      const pyaw = Number.isFinite(opts.yaw) ? opts.yaw : 0;
+      const t = Number.isFinite(time) ? time : 0.25;
+
+      if (actor === 'hero') {
+        enemies.clear();
+        warden.reset();
+        for (const m of hero.getMeshes()) m.visible = true;
+        if (heroSash.mesh) heroSash.mesh.visible = true;
+
+        hero.place(px, py, pz, pyaw);
+        hero.pos.set(px, py, pz);
+        hero.prevPos.set(px, py, pz);
+        hero.vel.set(0, 0, 0);
+        hero.yaw = pyaw;
+        hero.grounded = true;
+        hero.groundY = py;
+        hero.setCloseUp?.(true);
+
+        // Flush crossfade cleanly before pinning exact clip timestamp.
+        const flushClip = clip === 'idle' ? 'walk' : 'idle';
+        hero.setClip?.(flushClip, { snap: true });
+        hero.setClip?.(clip, { snap: true, time: t, loop: false });
+        hero.draw(0.001, 1, { frozen: false, speed: 1 });
+        heroSash.reset?.();
+        look.update(0, hero.renderPos, hero.vel);
+        return { ok: true, actor: 'hero', clip, time: t };
+      }
+
+      if (actor === 'warden') {
+        enemies.clear();
+        // Hide Kavi cleanly off-frame so only the Iron-Ringer occupies the summit mirror court.
+        hero.place(0, -900, 0, 0);
+        hero.vel.set(0, 0, 0);
+        for (const m of hero.getMeshes()) m.visible = false;
+        if (heroSash.mesh) heroSash.mesh.visible = false;
+
+        if (!warden.isActive()) {
+          warden.spawn(px, py, pz);
+        }
+        const maskBreak = Number.isFinite(opts.maskBreak) ? opts.maskBreak : 0;
+        if (typeof warden.setPoseForQa === 'function') {
+          warden.setPoseForQa(clip, t, { pos: [px, py, pz], yaw: pyaw, maskBreak });
+        } else if (warden.boss) {
+          const b = warden.boss;
+          b.active = true;
+          b.pos.set(px, py, pz);
+          b.prevPos.set(px, py, pz);
+          b.vel.set(0, 0, 0);
+          b.floorY = py;
+          b.facing.set(-Math.sin(pyaw), 0, -Math.cos(pyaw)).normalize();
+          b.maskCrack = maskBreak;
+          b.targetMaskCrack = maskBreak;
+          b.visual?.setBreak?.(maskBreak);
+          b.visual?.setTelegraph?.(0, false);
+          b.visual?.setHitFlash?.(0);
+          b.visual?.show?.(true);
+          b.visual?.snap?.(clip, t);
+          b.visual?.update?.(0.001, b.pos, b.prevPos, 1, b.facing, b.floorY);
+        }
+        const focus = warden.boss?.pos || hero.renderPos;
+        look.update(0, focus, hero.vel);
+        return { ok: true, actor: 'warden', clip, time: t, maskBreak };
+      }
+
+      return { ok: false };
     },
 
     setStillnessMode(enabled) {

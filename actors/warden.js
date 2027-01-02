@@ -1363,6 +1363,37 @@ export function makeWarden(scene, look, world, { onYield = null, onPhaseChange =
     setState('yield');
   }
 
+  function setPoseForQa(clip = 'warden_idle', time = 0.25, opts = {}) {
+    const pos = opts.pos || SUMMIT_ARENA.center;
+    const px = Array.isArray(pos) ? pos[0] : pos.x;
+    const py = Array.isArray(pos) ? pos[1] : pos.y;
+    const pz = Array.isArray(pos) ? pos[2] : pos.z;
+    const yaw = Number.isFinite(opts.yaw) ? opts.yaw : 0;
+    const maskBreak = clamp(opts.maskBreak ?? 0, 0, 1);
+
+    boss.active = true;
+    boss.alive = true;
+    boss.yielded = false;
+    boss.lockedByThrow = false;
+    boss.vel.set(0, 0, 0);
+    boss.pos.set(px, py, pz);
+    boss.prevPos.copy(boss.pos);
+    boss.floorY = py;
+    boss.facing.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+    boss.mid.set(px, py + 1.0, pz);
+    boss.maskCrack = maskBreak;
+    boss.targetMaskCrack = maskBreak;
+
+    visual.setBreak(maskBreak);
+    visual.setTelegraph(0, false);
+    visual.setHitFlash(0);
+    visual.setFade(1.0);
+    visual.show(true);
+    visual.snap(clip, time);
+    boss.snapFrameFlag = true;
+    visual.update(0, boss.pos, boss.prevPos, 1, boss.facing, boss.floorY, { snapPos: true });
+  }
+
   function draw(dt, alpha) {
     updateMaskShards(dt);
     if (!boss.active) return;
@@ -1409,6 +1440,7 @@ export function makeWarden(scene, look, world, { onYield = null, onPhaseChange =
     enterGrab,
     enterThrownFlight,
     setUnmaskedKneel,
+    setPoseForQa,
     setStillnessMode(on) {
       stillnessMode = Boolean(on);
     },

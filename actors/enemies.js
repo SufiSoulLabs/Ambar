@@ -1438,10 +1438,11 @@ export function createFighterVisual(scene, look, opts = {}) {
     for (let i = 0; i < bundle.skins.length; i++) {
       const src = bundle.skins[i];
       const isMask = src.name === 'warden-mask' || /mask/i.test(src.name || '');
-      const isFace = !isMask && !src.geometry.attributes.color;
+      const isRegalia = !isMask && (src.name === 'warden-regalia' || /regalia/i.test(src.name || ''));
+      const isFace = !isMask && !isRegalia && !src.geometry.attributes.color;
       const fullGeo = src.geometry;
       let liteGeo = fullGeo;
-      if (!isFace && !isMask) {
+      if (!isFace && !isMask && !isRegalia) {
         liteGeo = new THREE.BufferGeometry();
         for (const attr in fullGeo.attributes) {
           if (attr === 'color' && !isBoss) {
@@ -1459,7 +1460,7 @@ export function createFighterVisual(scene, look, opts = {}) {
 
       const skelBones = src.skeleton.bones.map((b) => clonedBones[b.name]);
       const meshMat = isMask ? (glbMaskMat || glbBodyMat) : isFace ? glbFaceMat : glbBodyMat;
-      const mesh = new THREE.SkinnedMesh(isFace || isMask ? fullGeo : liteGeo, meshMat);
+      const mesh = new THREE.SkinnedMesh(isFace || isMask || isRegalia ? fullGeo : liteGeo, meshMat);
       mesh.bind(new THREE.Skeleton(skelBones, src.skeleton.boneInverses), src.bindMatrix);
       mesh.frustumCulled = false;
       mesh.castShadow = false;
@@ -1467,15 +1468,18 @@ export function createFighterVisual(scene, look, opts = {}) {
       mesh.userData.liteGeo = liteGeo;
       mesh.userData.isFace = isFace;
       mesh.userData.isMask = isMask;
+      mesh.userData.isRegalia = isRegalia;
       if (isMask) {
         mesh.visible = isBoss && currentBreak < 0.90 && !mirrorMode;
         glbMaskMesh = mesh;
+      } else if (isRegalia) {
+        mesh.visible = isBoss;
       }
       clone.add(mesh);
       glbBodyMeshes.push(mesh);
 
-      // Inverted-hull Moebius ink outline on body mesh for Boss (never on face or warden-mask!).
-      if (!isFace && !isMask && isBoss && !glbOutlineMesh) {
+      // Inverted-hull Moebius ink outline on body mesh for Boss (never on face, warden-mask, or warden-regalia!).
+      if (!isFace && !isMask && !isRegalia && isBoss && !glbOutlineMesh) {
         const inkMat = look && typeof look.createActorMaterial === 'function'
           ? createActorSurfaceMaterial(look, { role: 'ink', isBoss: true })
           : new THREE.MeshBasicMaterial({ color: 0x182032, side: THREE.BackSide });
@@ -1595,12 +1599,21 @@ export function createFighterVisual(scene, look, opts = {}) {
       }
     }
 
-    // Broaden Bronze-Warden torso slightly for unmistakable heavy-tank silhouette at 20m,
+    // Slim non-boss guards laterally so the Iron-Ringer Summit Boss keeps a one-of-a-kind monumental breadth,
     // and lift GLB rig +0.045m so crouched/guard right boots rest squarely ON TOP of stone!
-    if (!isBoss && archetype === 'bronze_warden') {
-      clone.scale.set(bundle.unitScale * scale * 1.08, bundle.unitScale * scale, bundle.unitScale * scale * 1.12);
+    const baseS = bundle.unitScale * scale;
+    if (!isBoss) {
+      const xzMult =
+        archetype === 'ash_runner'
+          ? 0.86
+          : archetype === 'gale_leaper'
+            ? 0.84
+            : archetype === 'bronze_warden'
+              ? 0.93
+              : 0.88;
+      clone.scale.set(baseS * xzMult, baseS, baseS * xzMult);
     } else {
-      clone.scale.setScalar(bundle.unitScale * scale);
+      clone.scale.setScalar(baseS);
     }
     clone.position.y = 0.045 * scale;
     bodyContainer.add(clone);
@@ -1763,7 +1776,7 @@ export function createFighterVisual(scene, look, opts = {}) {
       const useFull = Boolean(on) && !mirrorMode;
       for (let i = 0; i < glbBodyMeshes.length; i++) {
         const m = glbBodyMeshes[i];
-        if (!m.userData.isFace && !m.userData.isMask) {
+        if (!m.userData.isFace && !m.userData.isMask && !m.userData.isRegalia) {
           m.geometry = useFull ? m.userData.fullGeo : m.userData.liteGeo;
         }
       }
@@ -1793,6 +1806,8 @@ export function createFighterVisual(scene, look, opts = {}) {
           m.visible = !mirrorMode;
         } else if (m.userData.isMask) {
           m.visible = isBoss && currentBreak < 0.90 && !mirrorMode;
+        } else if (m.userData.isRegalia) {
+          m.visible = isBoss;
         } else {
           m.geometry = m.userData.liteGeo;
         }

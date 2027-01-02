@@ -58,6 +58,8 @@ BRONZE_DARK = "#624321"
 PATINA = "#4c6d63"
 BEARD_SILVER = "#cdd3db"
 BEARD_DARK = "#363b45"
+GUARD_HAIR = "#1d2028"
+GUARD_HAIR_SHEEN = "#343b48"
 SKIN = "#9e6545"
 
 
@@ -76,6 +78,46 @@ def blend_spherical_normals(piece: Piece, center: np.ndarray, weight: float = 0.
     own = normals(piece.v, piece.f)
     piece.a[:, 3:6] = unit(sph * weight + own * (1.0 - weight))
     return piece
+
+
+def build_guard_cropped_hair(joints: dict[str, np.ndarray], head: Piece) -> Piece:
+    """Clean short-cropped dark warrior hair hugging the skull beneath warden-regalia.
+
+    When `warden-regalia` (turban + bell pauldron) is hidden on regular stepwell guards, this gives
+    every guard a sleek, crisp military-cropped head with ZERO holes/seams. Stays <= 3.8 mm off
+    the skull so it sits >= 10 mm cleanly INSIDE the boss's Rajasthani turban with zero pokethrough!
+    """
+    x0 = float(joints["head"][0])
+    z_eye = float(joints["l-eye"][2])
+    skull_c = np.array([x0 + 0.004, 0.0, z_eye + 0.022])
+
+    def hairline_z(p: Piece) -> np.ndarray:
+        x, ay = p.v[:, 0], np.abs(p.v[:, 1])
+        # Clean warrior hairline above stern brows (z_eye+0.032), neat temple taper, crisp nape fade
+        front_h = z_eye + 0.032 - 0.010 * ease((ay - 0.022) / 0.024)
+        temple = -0.024 * ease((ay - 0.044) / 0.012) * ease((x - (x0 - 0.006)) / 0.020) * ease((x0 + 0.054 - x) / 0.018)
+        back_side = -0.024 * ease((x0 + 0.022 - x) / 0.042)
+        nape_drop = -0.034 * ease((x0 - 0.012 - x) / 0.034)
+        return front_h + temple + back_side + nape_drop
+
+    ears = lambda p: (np.abs(p.v[:, 1]) > 0.054) & (p.v[:, 2] < z_eye + 0.009) & (p.v[:, 0] < x0 + 0.022)  # noqa: E731
+    cap = head.cut(lambda p: np.where(ears(p), 0.02, hairline_z(p) - p.v[:, 2]))[0]
+    depth = ease((cap.v[:, 2] - hairline_z(cap)) / 0.022)
+    crown = ease((cap.v[:, 2] - (z_eye + 0.028)) / 0.038)
+    # Compact <= 3.8 mm cropped warrior hair volume (sits completely inside boss turban!)
+    cap.push(0.0014 + 0.0016 * depth + 0.0010 * crown)
+    cap.a[:, :3] = relax(cap.v, cap.f, 3, 0.30)
+    cap.a[:, 3:6] = normals(cap.v, cap.f)
+    # Smooth subtle slate sheen on crown normals (zero sawtooth cuts!)
+    c_base = rgb(GUARD_HAIR)
+    c_sheen = rgb(GUARD_HAIR_SHEEN)
+    t_sh = np.clip((cap.n[:, 2] - 0.38) / 0.55, 0.0, 1.0) * 0.65
+    cap.a[:, 6:10] = c_base[None] * (1.0 - t_sh[:, None]) + c_sheen[None] * t_sh[:, None]
+    cap = blend_spherical_normals(cap.hem(0.0022, GUARD_HAIR), skull_c, weight=0.78)
+    # Rigid Head-bone skinning
+    cap.a[:, 10 : 10 + len(BONES)] = 0.0
+    cap.a[:, 10 + BONES.index("Head")] = 1.0
+    return cap
 
 
 def build_rajasthani_turban(joints: dict[str, np.ndarray], head: Piece) -> Piece:
@@ -449,6 +491,15 @@ def pieces(npz_path: str) -> tuple[dict[str, Piece], dict[str, np.ndarray]]:
     front, back = head.cut(
         lambda p: -(p.v[:, 0] - J["head"][0] - 0.004 + np.clip(z_neck + 0.044 - p.v[:, 2], 0.0, 1.0) * 0.30)
     )
+    # Paint clean cropped warrior hairline on back scalp so regular guards (warden-regalia hidden) have zero bare scalp seam!
+    ears_w = lambda p: (np.abs(p.v[:, 1]) > 0.054) & (p.v[:, 2] < z_eye + 0.009)  # noqa: E731
+    hairline_w = (
+        lambda p: z_eye
+        + 0.030
+        - 0.024 * ease((J["head"][0] + 0.022 - p.v[:, 0]) / 0.042)
+        - 0.034 * ease((J["head"][0] - 0.012 - p.v[:, 0]) / 0.034)
+    )
+    back = back.paint(lambda p: np.where(ears_w(p), 0.01, hairline_w(p) - p.v[:, 2]), GUARD_HAIR)
     out: list[Piece] = [back]
 
     # Build the separate 3D forged bronze mask (`warden-mask`) + sculpted 3D salt-and-pepper veteran beard!
@@ -555,8 +606,9 @@ def pieces(npz_path: str) -> tuple[dict[str, Piece], dict[str, np.ndarray]]:
     out.append(visible_trousers)
     out.append(visible_extremities)
 
-    # ---- 4. MASSIVE Asymmetric Hammered-Bronze Left Temple-Bell Shoulder-Plate (SIGNATURE OPTION A!)
-    out.append(build_bell_shoulder_pauldron(J))
+    # ---- 4. Boss-Only Regalia (`warden-regalia` submesh: Massive Temple-Bell Shoulder-Plate + Rajasthani Turban)
+    # Regular stepwell guards hide `warden-regalia` and show the clean slate-indigo *choga* shoulder + cropped hair!
+    regalia_parts: list[Piece] = [build_bell_shoulder_pauldron(J)]
 
     # Subtle folded slate-indigo martial mandarin collar framing his neck/beard cleanly (ZERO shoulder clip!)
     q = np.radians(np.linspace(38.0, 322.0, 41))
@@ -784,8 +836,10 @@ def pieces(npz_path: str) -> tuple[dict[str, Piece], dict[str, np.ndarray]]:
             sole.a[j * n_h : (j + 1) * n_h, 6:10] = rgb(*col) if isinstance(col, tuple) else rgb(col)
         out.append(sole)
 
-    # ---- 9. Folded Rajasthani Turban, Clear Open Veteran Eyes & Smooth Egg-Normal Face
-    out.append(build_rajasthani_turban(J, head))
+    # ---- 9. Clean Cropped Guard Hair (on `body`), Boss-Only Turban (on `warden-regalia`), & Open Veteran Eyes
+    out.append(build_guard_cropped_hair(J, head))
+    regalia_parts.append(build_rajasthani_turban(J, head))
+    warden_regalia = join(*regalia_parts).weld().tidy()
     eye_r = P["ball"] * EYE_SCALE * 1.02
     for sg in (1, -1):
         c_eye = P["eye0"] * np.array([1.0, sg, 1.0])
@@ -809,11 +863,13 @@ def pieces(npz_path: str) -> tuple[dict[str, Piece], dict[str, np.ndarray]]:
     body_final = join(*out).weld().tidy()
     print(
         f"[Storm-Warden Option A] body: {len(body_final.v)} verts, {len(body_final.f)} tris; "
-        f"face: {len(front.f)} tris; warden-mask: {len(warden_mask.f)} tris"
+        f"face: {len(front.f)} tris; warden-mask: {len(warden_mask.f)} tris; "
+        f"warden-regalia: {len(warden_regalia.f)} tris"
     )
     return {
         "body": body_final,
         "face": front.tidy(),
         "lash": lash.weld().tidy(),
         "warden-mask": warden_mask,
+        "warden-regalia": warden_regalia,
     }, J
